@@ -1,6 +1,6 @@
 {
   "name": "kindle-transformation",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "Zero-friction shorthand highlight importer for Kindle (HTML & My Clippings.txt), Readest, Thorium Reader, and Onyx Boox.",
   "main": "main.js",
   "scripts": {

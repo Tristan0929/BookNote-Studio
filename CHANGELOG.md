@@ -2,6 +2,16 @@
 
 All notable changes to **Kindle Transformation** are documented in this file.
 
+## [1.6.2] - 2026-12-19
+
+### Added
+- **Three-Way Existing Note Handling**: Replaced the binary incremental toggle with a 3-mode selector when a book note already exists: **Incremental sync** (append new highlights, skip duplicates), **Overwrite & rebuild highlights (preserve Book Review)** (re-renders all highlights with your latest numbering/style/layout settings while keeping your Book Review intact), and **Create a new copy**.
+- **Automatic Backups Before Modifying (`_kt-backups/`)**: Optionally saves a timestamped snapshot inside `_kt-backups/` before any incremental update or overwrite so you can roll back anytime.
+- **Highlight Layout Mode**: Choose between the classic **Chapter Callout + bullet list** (compact outline) and **Chapter headings + individual Callout card per highlight** (card-per-highlight under chapter headings), with live preview in Settings.
+
+### Fixed
+- **Foldable Callout (`+` / `-`) Breakage on Raw Angle Brackets**: Escaped raw HTML-like tags (e.g. `<tag>`, `<div>`, `</script>`) and `==` inside highlight and note text so technical quotes or special symbols never break Obsidian Callouts in Live Preview.
+
 ## [1.6.1] - 2026-12-19
 
 ### Added

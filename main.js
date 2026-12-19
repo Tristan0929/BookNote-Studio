@@ -19,12 +19,14 @@ const DEFAULT_SETTINGS = {
     language: 'auto',
     defaultFolder: '',
     openAfterImport: true,
-    updateExistingNotes: true,
+    existingNoteBehavior: 'incremental',
+    backupBeforeModify: true,
     splitClippingsByBook: false,
     includeFrontmatter: true,
     defaultTags: 'reading, highlights',
     notesHeading: 'Reading Notes',
     reviewHeading: 'Book Review',
+    layoutMode: 'chapter-list',
     calloutType: 'Highlight',
     calloutFold: 'none',
     labelStyle: 'colored-html',
@@ -40,6 +42,8 @@ const VALID_CALLOUT_FOLDS = ['none', 'open', 'closed'];
 const VALID_LABEL_STYLES = ['colored-html', 'bold-markdown', 'tag', 'plain'];
 const VALID_NOTE_STYLES = ['highlight', 'italic', 'bold', 'plain'];
 const VALID_NUMBERING_MODES = ['none', 'sequential', 'by-label'];
+const VALID_EXISTING_BEHAVIORS = ['incremental', 'overwrite-keep-review', 'create-copy'];
+const VALID_LAYOUT_MODES = ['chapter-list', 'card-per-highlight'];
 const VALID_LANGUAGES = ['auto', 'en', 'zh', 'es', 'ja', 'fr', 'de'];
 const NATIVE_COLOR_KEYS = ['yellow', 'pink', 'blue', 'orange'];
 const HIGHLIGHT_KEYWORDS = [
@@ -147,30 +151,37 @@ function normalizeLines(text) {
         .map((line) => line.trim())
         .filter((line) => line.length > 0);
 }
-function formatBlockquoteText(text) {
-    return normalizeLines(text).join('\n>   ');
+function escapeRawHtmlTags(text) {
+    // Escape raw HTML-like tags (e.g. <tag>, <div>, </p>) so they never break Obsidian Callouts or Live Preview folding
+    return text.replace(/<(?=[a-zA-Z/!])/g, '&lt;');
 }
-function formatNoteLines(noteText, noteIcon, style) {
+function formatBlockquoteText(text, linePrefix = '>   ') {
+    return normalizeLines(text)
+        .map((line) => escapeRawHtmlTags(line))
+        .join(`\n${linePrefix}`);
+}
+function formatNoteLines(noteText, noteIcon, style, linePrefix = '>   ') {
     const lines = normalizeLines(noteText);
     if (lines.length === 0)
         return '';
     const wrapLine = (line) => {
+        const safeLine = escapeRawHtmlTags(line);
         switch (style) {
             case 'highlight':
-                return `==${line}==`;
+                return `==${safeLine.replace(/==/g, '&#61;&#61;')}==`;
             case 'italic':
-                return `*${line}*`;
+                return `*${safeLine}*`;
             case 'bold':
-                return `**${line}**`;
+                return `**${safeLine}**`;
             case 'plain':
             default:
-                return line;
+                return safeLine;
         }
     };
     return (lines
         .map((line, idx) => {
         const prefix = idx === 0 && noteIcon ? `${noteIcon} ` : '';
-        return `>   ${wrapLine(`${prefix}${line}`)}`;
+        return `${linePrefix}${wrapLine(`${prefix}${line}`)}`;
     })
         .join('\n') + '\n');
 }
@@ -275,6 +286,16 @@ function getTodayDateString() {
     const dd = String(now.getDate()).padStart(2, '0');
     return `${yyyy}-${mm}-${dd}`;
 }
+function getBackupTimestamp() {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mi = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    return `${yyyy}${mm}${dd}-${hh}${mi}${ss}`;
+}
 class KindleTransformationPlugin extends obsidian_1.Plugin {
     constructor() {
         super(...arguments);
@@ -328,13 +349,21 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
                 ? savedNative.orange.trim().slice(0, 12)
                 : DEFAULT_NATIVE_COLOR_MAP.orange
         };
+        const migratedBehavior = VALID_EXISTING_BEHAVIORS.includes(saved === null || saved === void 0 ? void 0 : saved.existingNoteBehavior)
+            ? saved.existingNoteBehavior
+            : typeof (saved === null || saved === void 0 ? void 0 : saved.updateExistingNotes) === 'boolean'
+                ? saved.updateExistingNotes
+                    ? 'incremental'
+                    : 'create-copy'
+                : DEFAULT_SETTINGS.existingNoteBehavior;
         this.settings = {
             language: VALID_LANGUAGES.includes(saved === null || saved === void 0 ? void 0 : saved.language) ? saved.language : DEFAULT_SETTINGS.language,
             defaultFolder: typeof (saved === null || saved === void 0 ? void 0 : saved.defaultFolder) === 'string' ? saved.defaultFolder : DEFAULT_SETTINGS.defaultFolder,
             openAfterImport: typeof (saved === null || saved === void 0 ? void 0 : saved.openAfterImport) === 'boolean' ? saved.openAfterImport : DEFAULT_SETTINGS.openAfterImport,
-            updateExistingNotes: typeof (saved === null || saved === void 0 ? void 0 : saved.updateExistingNotes) === 'boolean'
-                ? saved.updateExistingNotes
-                : DEFAULT_SETTINGS.updateExistingNotes,
+            existingNoteBehavior: migratedBehavior,
+            backupBeforeModify: typeof (saved === null || saved === void 0 ? void 0 : saved.backupBeforeModify) === 'boolean'
+                ? saved.backupBeforeModify
+                : DEFAULT_SETTINGS.backupBeforeModify,
             splitClippingsByBook: typeof (saved === null || saved === void 0 ? void 0 : saved.splitClippingsByBook) === 'boolean'
                 ? saved.splitClippingsByBook
                 : DEFAULT_SETTINGS.splitClippingsByBook,
@@ -342,6 +371,7 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
             defaultTags: typeof (saved === null || saved === void 0 ? void 0 : saved.defaultTags) === 'string' ? saved.defaultTags : DEFAULT_SETTINGS.defaultTags,
             notesHeading: typeof (saved === null || saved === void 0 ? void 0 : saved.notesHeading) === 'string' ? saved.notesHeading : DEFAULT_SETTINGS.notesHeading,
             reviewHeading: typeof (saved === null || saved === void 0 ? void 0 : saved.reviewHeading) === 'string' ? saved.reviewHeading : DEFAULT_SETTINGS.reviewHeading,
+            layoutMode: VALID_LAYOUT_MODES.includes(saved === null || saved === void 0 ? void 0 : saved.layoutMode) ? saved.layoutMode : DEFAULT_SETTINGS.layoutMode,
             calloutType: typeof (saved === null || saved === void 0 ? void 0 : saved.calloutType) === 'string'
                 ? sanitizeCalloutType(saved.calloutType)
                 : DEFAULT_SETTINGS.calloutType,
@@ -445,6 +475,42 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
         }
         return { merged, added: newHighlights.length, skipped };
     }
+    overwritePreservingReview(existingContent, doc) {
+        const freshMarkdown = this.renderMarkdown(doc);
+        const reviewHeading = this.settings.reviewHeading.trim();
+        if (!reviewHeading) {
+            return freshMarkdown;
+        }
+        const escapedHeading = reviewHeading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const reviewRegex = new RegExp(`(\\r?\\n|^)##\\s+${escapedHeading}\\s*(?:\\r?\\n|$)`);
+        const existingMatch = existingContent.match(reviewRegex);
+        if (!existingMatch || typeof existingMatch.index !== 'number') {
+            return freshMarkdown;
+        }
+        const preservedReview = existingContent.slice(existingMatch.index).replace(/^\r?\n+/, '');
+        const freshMatch = freshMarkdown.match(reviewRegex);
+        if (freshMatch && typeof freshMatch.index === 'number') {
+            const freshBefore = freshMarkdown.slice(0, freshMatch.index).replace(/\s+$/, '');
+            return `${freshBefore}\n\n${preservedReview}`;
+        }
+        return `${freshMarkdown.replace(/\s+$/, '')}\n\n${preservedReview}`;
+    }
+    async createBackupCopy(existingFile, existingContent) {
+        if (!this.settings.backupBeforeModify)
+            return null;
+        try {
+            const parentPath = existingFile.parent && existingFile.parent.path !== '/' ? existingFile.parent.path : '';
+            const backupFolder = parentPath ? (0, obsidian_1.normalizePath)(`${parentPath}/_kt-backups`) : '_kt-backups';
+            await this.ensureFolderExists(backupFolder);
+            const backupPath = (0, obsidian_1.normalizePath)(`${backupFolder}/${existingFile.basename}_${getBackupTimestamp()}.md`);
+            await this.app.vault.create(backupPath, existingContent);
+            return backupPath;
+        }
+        catch (err) {
+            console.error('[Kindle Transformation] Backup failed:', err);
+            return null;
+        }
+    }
     getStrings() {
         return I18N[resolveLanguage(this.settings.language)];
     }
@@ -452,6 +518,8 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
         new TransformationModal(this.app, this.getStrings(), async (files) => {
             let createdNoteCount = 0;
             let updatedNoteCount = 0;
+            let overwrittenNoteCount = 0;
+            let backupCount = 0;
             let totalAdded = 0;
             let totalSkipped = 0;
             let lastTouchedFile = null;
@@ -479,13 +547,28 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
                         let finalPath = folderPath
                             ? (0, obsidian_1.normalizePath)(`${folderPath}/${finalFileName}`)
                             : (0, obsidian_1.normalizePath)(finalFileName);
-                        const existingFile = this.settings.updateExistingNotes ? this.findExistingFile(finalPath) : null;
+                        const existingFile = this.settings.existingNoteBehavior !== 'create-copy' ? this.findExistingFile(finalPath) : null;
                         if (existingFile) {
                             const existingContent = await this.app.vault.read(existingFile);
+                            lastTouchedFile = existingFile;
+                            if (this.settings.existingNoteBehavior === 'overwrite-keep-review') {
+                                const rebuilt = this.overwritePreservingReview(existingContent, parsed);
+                                if (rebuilt !== existingContent) {
+                                    const backupPath = await this.createBackupCopy(existingFile, existingContent);
+                                    if (backupPath)
+                                        backupCount++;
+                                    await this.app.vault.modify(existingFile, rebuilt);
+                                    overwrittenNoteCount++;
+                                    totalAdded += parsed.highlights.length;
+                                }
+                                continue;
+                            }
                             const { merged, added, skipped } = this.mergeDocumentIntoContent(existingContent, parsed);
                             totalSkipped += skipped;
-                            lastTouchedFile = existingFile;
                             if (added > 0) {
+                                const backupPath = await this.createBackupCopy(existingFile, existingContent);
+                                if (backupPath)
+                                    backupCount++;
                                 await this.app.vault.modify(existingFile, merged);
                                 updatedNoteCount++;
                                 totalAdded += added;
@@ -513,13 +596,17 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
                     console.error('[Kindle Transformation]', e);
                 }
             }
-            if (createdNoteCount > 0 || updatedNoteCount > 0) {
+            if (createdNoteCount > 0 || updatedNoteCount > 0 || overwrittenNoteCount > 0) {
                 const dupNote = totalSkipped > 0 ? ` (${totalSkipped} duplicates skipped)` : '';
-                if (createdNoteCount === 1 && updatedNoteCount === 0 && lastTouchedFile) {
+                const backupNote = backupCount > 0 ? ' · Backup saved in _kt-backups/' : '';
+                if (createdNoteCount === 1 && updatedNoteCount === 0 && overwrittenNoteCount === 0 && lastTouchedFile) {
                     new obsidian_1.Notice(`✨ Imported ${totalAdded} highlights to: ${lastTouchedFile.path}`);
                 }
-                else if (updatedNoteCount === 1 && createdNoteCount === 0 && lastTouchedFile) {
-                    new obsidian_1.Notice(`✨ Appended ${totalAdded} new highlights to: ${lastTouchedFile.path}${dupNote}`);
+                else if (overwrittenNoteCount === 1 && createdNoteCount === 0 && updatedNoteCount === 0 && lastTouchedFile) {
+                    new obsidian_1.Notice(`✨ Rebuilt ${totalAdded} highlights (Book Review preserved): ${lastTouchedFile.path}${backupNote}`);
+                }
+                else if (updatedNoteCount === 1 && createdNoteCount === 0 && overwrittenNoteCount === 0 && lastTouchedFile) {
+                    new obsidian_1.Notice(`✨ Appended ${totalAdded} new highlights to: ${lastTouchedFile.path}${dupNote}${backupNote}`);
                 }
                 else {
                     const summaryParts = [];
@@ -527,7 +614,9 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
                         summaryParts.push(`${createdNoteCount} created`);
                     if (updatedNoteCount > 0)
                         summaryParts.push(`${updatedNoteCount} updated`);
-                    new obsidian_1.Notice(`✨ Synced ${totalAdded} highlights (${summaryParts.join(', ')})${dupNote}.`);
+                    if (overwrittenNoteCount > 0)
+                        summaryParts.push(`${overwrittenNoteCount} rebuilt`);
+                    new obsidian_1.Notice(`✨ Synced ${totalAdded} highlights (${summaryParts.join(', ')})${dupNote}${backupNote}.`);
                 }
                 if (this.settings.openAfterImport && lastTouchedFile) {
                     await this.app.workspace.getLeaf(false).openFile(lastTouchedFile);
@@ -1253,7 +1342,6 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
         const highlightIcon = this.settings.highlightIcon.trim();
         const noteIcon = this.settings.noteIcon.trim();
         const prefix = highlightIcon ? `${highlightIcon} ` : '';
-        const formattedHighlight = formatBlockquoteText(highlightText);
         let labelBadge = '';
         switch (this.settings.labelStyle) {
             case 'colored-html':
@@ -1272,9 +1360,22 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
                 labelBadge = `(${style.label})`;
                 break;
         }
+        if (this.settings.layoutMode === 'card-per-highlight') {
+            const calloutType = sanitizeCalloutType(this.settings.calloutType);
+            const foldMarker = this.settings.calloutFold === 'open' ? '+' : this.settings.calloutFold === 'closed' ? '-' : '';
+            const formattedHighlight = formatBlockquoteText(highlightText, '> ');
+            let card = `> [!${calloutType}]${foldMarker} ${prefix}${numberBadge}${labelBadge}\n`;
+            card += `> ${formattedHighlight}\n`;
+            if (noteContent) {
+                card += `>\n`;
+                card += formatNoteLines(noteContent, noteIcon, this.settings.noteStyle, '> ');
+            }
+            return card + '\n';
+        }
+        const formattedHighlight = formatBlockquoteText(highlightText, '>   ');
         let entry = `> - ${prefix}${numberBadge}${labelBadge} ${formattedHighlight}\n`;
         if (noteContent) {
-            entry += formatNoteLines(noteContent, noteIcon, this.settings.noteStyle);
+            entry += formatNoteLines(noteContent, noteIcon, this.settings.noteStyle, '>   ');
         }
         return entry;
     }
@@ -1304,9 +1405,16 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
             else {
                 section += '\n';
             }
-            section += `> [!${calloutType}]${foldMarker} ${title}\n`;
-            for (const item of group.items) {
-                section += this.formatSingleHighlight(item.text, item.note, item.color, numberingState);
+            if (this.settings.layoutMode === 'card-per-highlight') {
+                for (const item of group.items) {
+                    section += this.formatSingleHighlight(item.text, item.note, item.color, numberingState);
+                }
+            }
+            else {
+                section += `> [!${calloutType}]${foldMarker} ${title}\n`;
+                for (const item of group.items) {
+                    section += this.formatSingleHighlight(item.text, item.note, item.color, numberingState);
+                }
             }
             sections.push(section);
         }
@@ -1402,8 +1510,13 @@ const I18N = {
         secImport: 'Import & File Output',
         saveFolderName: 'Save folder',
         saveFolderDesc: 'Target folder relative to vault root (e.g. Reading/Kindle). Leave blank for vault root.',
-        updateExistingName: 'Update existing notes incrementally (skip duplicates)',
-        updateExistingDesc: 'When a book note already exists, append only new highlights before your Book Review section instead of creating a duplicate file.',
+        existingBehaviorName: 'When a book note already exists',
+        existingBehaviorDesc: 'Choose whether to append only new highlights, rebuild all highlights with your latest settings (while keeping your Book Review), or create a copy.',
+        existingIncremental: 'Incremental sync (append new highlights, skip duplicates)',
+        existingOverwriteKeepReview: 'Overwrite & rebuild highlights (preserve Book Review)',
+        existingCreateCopy: 'Create a new copy (Book (1).md)',
+        backupName: 'Auto-backup before modifying existing notes',
+        backupDesc: 'Save a timestamped snapshot in _kt-backups/ before incremental sync or overwrite so you can roll back anytime.',
         openAfterName: 'Open imported note automatically',
         openAfterDesc: 'Open the newly created or updated Markdown note right after import.',
         splitClippingsName: 'Split multi-book My Clippings.txt into separate notes',
@@ -1413,6 +1526,10 @@ const I18N = {
         defaultTagsName: 'Default frontmatter tags',
         defaultTagsDesc: 'Comma-separated tags added to YAML frontmatter (e.g. reading, highlights).',
         secStructure: 'Structure & Safe Formatting',
+        layoutModeName: 'Highlight layout style',
+        layoutModeDesc: 'Group highlights as bullet lists inside chapter Callouts, or give each highlight its own Callout card under chapter headings.',
+        layoutChapterList: 'Chapter Callout + bullet list (compact outline)',
+        layoutCardPerHighlight: 'Chapter headings + individual Callout card per highlight',
         notesHeadingName: 'Notes section heading',
         notesHeadingDesc: 'Top-level heading placed at the start of imported notes (leave blank to omit).',
         reviewHeadingName: 'Review section heading',
@@ -1487,8 +1604,13 @@ const I18N = {
         secImport: '导入与文件输出',
         saveFolderName: '保存文件夹',
         saveFolderDesc: '相对于笔记库根目录的保存路径（例如 Reading/Kindle），留空则保存在根目录。',
-        updateExistingName: '增量更新已有笔记（自动去重）',
-        updateExistingDesc: '开启后，若同名书笔记已存在，仅在「书评标题」之前追加新增高亮，自动跳过重复项，不新建副本。',
+        existingBehaviorName: '同名书笔记已存在时的处理方式',
+        existingBehaviorDesc: '可选择增量追加新高亮、按最新设置覆盖重建高亮区（自动保留书评区），或另存新副本。',
+        existingIncremental: '增量追加（仅补充新高亮，自动去重）',
+        existingOverwriteKeepReview: '覆盖重建高亮区（按最新设置刷新，保留书评）',
+        existingCreateCopy: '新建副本（如 书名 (1).md）',
+        backupName: '修改已有笔记前自动备份（可随时回溯）',
+        backupDesc: '在增量更新或覆盖重建前，自动在 _kt-backups/ 目录保存带时间戳的快照，防止误操作。',
         openAfterName: '导入后自动打开笔记',
         openAfterDesc: '导入或增量更新完成后，自动在编辑区打开该 Markdown 笔记。',
         splitClippingsName: '将多本书的 My Clippings.txt 拆分为独立文件',
@@ -1498,6 +1620,10 @@ const I18N = {
         defaultTagsName: '默认属性标签',
         defaultTagsDesc: '用英文逗号分隔的默认标签（例如 reading, highlights）。',
         secStructure: '排版结构与安全格式化',
+        layoutModeName: '高亮排版布局模式',
+        layoutModeDesc: '选择经典的「章节 Callout + 无序列表」紧凑大纲，或「章节标题 + 逐条独立 Callout 卡片」。',
+        layoutChapterList: '章节 Callout + 无序列表（经典紧凑大纲）',
+        layoutCardPerHighlight: '章节标题 + 逐条独立 Callout 卡片（卡片化）',
         notesHeadingName: '正文笔记标题',
         notesHeadingDesc: '放在笔记开头的二级标题（例如 Reading Notes 或 读书笔记），留空则省略。',
         reviewHeadingName: '书评 / 复盘区标题',
@@ -1572,8 +1698,13 @@ const I18N = {
         secImport: 'Importación y salida de archivos',
         saveFolderName: 'Carpeta de destino',
         saveFolderDesc: 'Carpeta relativa a la raíz de la bóveda (ej. Lecturas/Kindle). Déjalo vacío para la raíz.',
-        updateExistingName: 'Actualizar notas existentes de forma incremental (omitir duplicados)',
-        updateExistingDesc: 'Si la nota ya existe, añade solo subrayados nuevos antes de la sección de reseña en lugar de duplicar el archivo.',
+        existingBehaviorName: 'Si la nota del libro ya existe',
+        existingBehaviorDesc: 'Elige añadir solo nuevos subrayados, reconstruirlos con tus ajustes actuales (conservando tu reseña) o crear una copia.',
+        existingIncremental: 'Sincronización incremental (añadir nuevos, omitir duplicados)',
+        existingOverwriteKeepReview: 'Sobrescribir y reconstruir subrayados (conservar reseña)',
+        existingCreateCopy: 'Crear una copia nueva (Libro (1).md)',
+        backupName: 'Copia de seguridad automática antes de modificar',
+        backupDesc: 'Guarda una copia con marca de tiempo en _kt-backups/ antes de actualizar o sobrescribir.',
         openAfterName: 'Abrir nota automáticamente tras importar',
         openAfterDesc: 'Abre la nota Markdown creada o actualizada inmediatamente después de importar.',
         splitClippingsName: 'Dividir My Clippings.txt por libro en notas separadas',
@@ -1583,6 +1714,10 @@ const I18N = {
         defaultTagsName: 'Etiquetas YAML por defecto',
         defaultTagsDesc: 'Etiquetas separadas por comas (ej. reading, highlights).',
         secStructure: 'Estructura y formato seguro',
+        layoutModeName: 'Estilo de diseño',
+        layoutModeDesc: 'Agrupa subrayados en listas por capítulo o usa una tarjeta Callout individual por subrayado.',
+        layoutChapterList: 'Callout por capítulo + lista con viñetas',
+        layoutCardPerHighlight: 'Títulos de capítulo + tarjeta Callout por subrayado',
         notesHeadingName: 'Encabezado de notas',
         notesHeadingDesc: 'Encabezado inicial de la nota (déjalo vacío para omitir).',
         reviewHeadingName: 'Encabezado de reseña',
@@ -1657,8 +1792,13 @@ const I18N = {
         secImport: 'インポートとファイル出力',
         saveFolderName: '保存先フォルダ',
         saveFolderDesc: '保管庫ルートからの相対パス（例: Reading/Kindle）。空欄でルートに保存。',
-        updateExistingName: '既存ノートを差分更新（重複をスキップ）',
-        updateExistingDesc: '同名ノートがある場合、感想セクションの手前に新規ハイライトのみ追記します。',
+        existingBehaviorName: '同名ノートが既に存在する場合',
+        existingBehaviorDesc: '新規のみ追記、最新設定で再構築（感想欄は保持）、または別名コピーから選択します。',
+        existingIncremental: '差分更新（新規ハイライトのみ追記・重複スキップ）',
+        existingOverwriteKeepReview: 'ハイライトを上書き再構築（感想欄は保持）',
+        existingCreateCopy: '新規コピーを作成（本 (1).md）',
+        backupName: '更新前に自動バックアップを保存',
+        backupDesc: '差分更新・上書きの前に _kt-backups/ へ日時付きスナップショットを保存します。',
         openAfterName: 'インポート後に自動で開く',
         openAfterDesc: '作成・更新した Markdown ノートをすぐに開きます。',
         splitClippingsName: 'My Clippings.txt を本ごとに分割',
@@ -1668,6 +1808,10 @@ const I18N = {
         defaultTagsName: 'デフォルトタグ',
         defaultTagsDesc: 'カンマ区切りのタグ（例: reading, highlights）。',
         secStructure: '構造とフォーマット',
+        layoutModeName: 'ハイライトのレイアウト',
+        layoutModeDesc: '章ごとの Callout 内リスト表示、またはハイライトごとの個別 Callout カード表示を選択します。',
+        layoutChapterList: '章 Callout + 箇条書きリスト（コンパクト）',
+        layoutCardPerHighlight: '章見出し + ハイライト別 Callout カード',
         notesHeadingName: 'ノート見出し',
         notesHeadingDesc: 'ノート先頭の見出し（空欄で省略）。',
         reviewHeadingName: 'レビュー見出し',
@@ -1742,8 +1886,13 @@ const I18N = {
         secImport: 'Importation et fichiers',
         saveFolderName: 'Dossier de destination',
         saveFolderDesc: 'Dossier relatif à la racine du coffre (ex. Lectures/Kindle). Vide = racine.',
-        updateExistingName: 'Mettre à jour les notes existantes (ignorer les doublons)',
-        updateExistingDesc: 'Ajoute uniquement les nouveaux surlignages avant votre section de synthèse sans créer de doublon.',
+        existingBehaviorName: 'Si la note du livre existe déjà',
+        existingBehaviorDesc: 'Ajouter les nouveautés, reconstruire les surlignages avec vos réglages actuels (en gardant votre synthèse) ou créer une copie.',
+        existingIncremental: 'Sync incrémentale (ajouter les nouveautés, ignorer les doublons)',
+        existingOverwriteKeepReview: 'Écraser et reconstruire (conserver la synthèse)',
+        existingCreateCopy: 'Créer une copie (Livre (1).md)',
+        backupName: 'Sauvegarde auto avant modification',
+        backupDesc: 'Enregistre un instantané daté dans _kt-backups/ avant toute mise à jour ou réécriture.',
         openAfterName: 'Ouvrir la note automatiquement',
         openAfterDesc: 'Ouvre la note créée ou mise à jour juste après l’import.',
         splitClippingsName: 'Diviser My Clippings.txt par livre',
@@ -1753,6 +1902,10 @@ const I18N = {
         defaultTagsName: 'Tags YAML par défaut',
         defaultTagsDesc: 'Tags séparés par des virgules (ex. reading, highlights).',
         secStructure: 'Structure et mise en forme',
+        layoutModeName: 'Mode de mise en page',
+        layoutModeDesc: 'Liste à puces par chapitre ou carte Callout individuelle pour chaque surlignage.',
+        layoutChapterList: 'Callout par chapitre + liste à puces',
+        layoutCardPerHighlight: 'Titres de chapitre + carte Callout par surlignage',
         notesHeadingName: 'Titre de la section notes',
         notesHeadingDesc: 'Titre en haut de la note (laisser vide pour omettre).',
         reviewHeadingName: 'Titre de la section synthèse',
@@ -1827,8 +1980,13 @@ const I18N = {
         secImport: 'Import & Dateiausgabe',
         saveFolderName: 'Zielordner',
         saveFolderDesc: 'Ordner relativ zum Vault-Stammverzeichnis (z. B. Reading/Kindle). Leer = Stammverzeichnis.',
-        updateExistingName: 'Bestehende Notizen inkrementell aktualisieren (Duplikate überspringen)',
-        updateExistingDesc: 'Fügt nur neue Markierungen vor dem Review-Abschnitt hinzu, ohne manuelle Änderungen zu überschreiben.',
+        existingBehaviorName: 'Wenn die Buchnotiz bereits existiert',
+        existingBehaviorDesc: 'Neue Markierungen anhängen, mit aktuellen Einstellungen neu aufbauen (Fazit bleibt erhalten) oder Kopie anlegen.',
+        existingIncremental: 'Inkrementell ergänzen (Duplikate überspringen)',
+        existingOverwriteKeepReview: 'Markierungen neu aufbauen (Fazit behalten)',
+        existingCreateCopy: 'Neue Kopie erstellen (Buch (1).md)',
+        backupName: 'Automatisches Backup vor Änderungen',
+        backupDesc: 'Speichert vor jedem Update oder Neuaufbau eine Kopie in _kt-backups/.',
         openAfterName: 'Notiz nach Import automatisch öffnen',
         openAfterDesc: 'Öffnet die erstellte oder aktualisierte Markdown-Notiz direkt nach dem Import.',
         splitClippingsName: 'My Clippings.txt pro Buch aufteilen',
@@ -1838,6 +1996,10 @@ const I18N = {
         defaultTagsName: 'Standard-Tags',
         defaultTagsDesc: 'Kommagetrennte Tags (z. B. reading, highlights).',
         secStructure: 'Struktur & Formatierung',
+        layoutModeName: 'Layout-Stil',
+        layoutModeDesc: 'Aufzählungsliste pro Kapitel-Callout oder eigene Callout-Karte pro Markierung.',
+        layoutChapterList: 'Kapitel-Callout + Aufzählungsliste',
+        layoutCardPerHighlight: 'Kapitelüberschrift + eigene Callout-Karte pro Markierung',
         notesHeadingName: 'Überschrift für Notizen',
         notesHeadingDesc: 'Überschrift am Anfang der Notiz (leer lassen zum Ausblenden).',
         reviewHeadingName: 'Überschrift für Fazit/Review',
@@ -1997,10 +2159,12 @@ class KindleTransformationSettingTab extends obsidian_1.PluginSettingTab {
                     ? '-'
                     : '';
             const previewState = { seq: 0, byPrefix: {} };
-            const sample = `> [!${calloutType}]${fold} Chapter 1\n` +
-                this.plugin.formatSingleHighlight(t.previewSample1, 'Q', 'yellow', previewState) +
+            const body = this.plugin.formatSingleHighlight(t.previewSample1, 'Q', 'yellow', previewState) +
                 this.plugin.formatSingleHighlight(t.previewSample2, '', 'pink', previewState) +
                 this.plugin.formatSingleHighlight(t.previewSample3, t.previewNote3, undefined, previewState);
+            const sample = this.plugin.settings.layoutMode === 'card-per-highlight'
+                ? `### Chapter 1\n${body}`
+                : `### Chapter 1\n> [!${calloutType}]${fold} Chapter 1\n${body}`;
             previewCodeEl.setText(sample.trim());
         };
         // 1st setting at the very top: Language selector
@@ -2041,10 +2205,22 @@ class KindleTransformationSettingTab extends obsidian_1.PluginSettingTab {
             await this.plugin.saveSettings();
         }));
         new obsidian_1.Setting(containerEl)
-            .setName(t.updateExistingName)
-            .setDesc(t.updateExistingDesc)
-            .addToggle((toggle) => toggle.setValue(this.plugin.settings.updateExistingNotes).onChange(async (val) => {
-            this.plugin.settings.updateExistingNotes = val;
+            .setName(t.existingBehaviorName)
+            .setDesc(t.existingBehaviorDesc)
+            .addDropdown((dd) => dd
+            .addOption('incremental', t.existingIncremental)
+            .addOption('overwrite-keep-review', t.existingOverwriteKeepReview)
+            .addOption('create-copy', t.existingCreateCopy)
+            .setValue(this.plugin.settings.existingNoteBehavior)
+            .onChange(async (val) => {
+            this.plugin.settings.existingNoteBehavior = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian_1.Setting(containerEl)
+            .setName(t.backupName)
+            .setDesc(t.backupDesc)
+            .addToggle((toggle) => toggle.setValue(this.plugin.settings.backupBeforeModify).onChange(async (val) => {
+            this.plugin.settings.backupBeforeModify = val;
             await this.plugin.saveSettings();
         }));
         new obsidian_1.Setting(containerEl)
@@ -2079,6 +2255,18 @@ class KindleTransformationSettingTab extends obsidian_1.PluginSettingTab {
             await this.plugin.saveSettings();
         }));
         new obsidian_1.Setting(containerEl).setName(t.secStructure).setHeading();
+        new obsidian_1.Setting(containerEl)
+            .setName(t.layoutModeName)
+            .setDesc(t.layoutModeDesc)
+            .addDropdown((dd) => dd
+            .addOption('chapter-list', t.layoutChapterList)
+            .addOption('card-per-highlight', t.layoutCardPerHighlight)
+            .setValue(this.plugin.settings.layoutMode)
+            .onChange(async (val) => {
+            this.plugin.settings.layoutMode = val;
+            await this.plugin.saveSettings();
+            updatePreview();
+        }));
         new obsidian_1.Setting(containerEl)
             .setName(t.notesHeadingName)
             .setDesc(t.notesHeadingDesc)
