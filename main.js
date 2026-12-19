@@ -1,304 +1,1400 @@
-'use strict';
-
-var obsidian = require('obsidian');
-
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const obsidian_1 = require("obsidian");
+const DEFAULT_COLOR_MAP = [
+    { letter: 'H', color: '#d38400', label: 'Highlight' },
+    { letter: 'Q', color: '#c61700', label: 'Question' },
+    { letter: 'L', color: '#7705a8', label: 'Logic' },
+    { letter: 'N', color: '#063193', label: 'Note' },
+    { letter: 'C', color: '#006225', label: 'Concept' },
+    { letter: 'I', color: '#000000', label: 'Important' }
+];
 const DEFAULT_SETTINGS = {
-	defaultFolder: '',
-	colorYellow: 'highlight',
-	colorAqua: 'important',
-	colorPink: 'question',
-	colorOrange: 'attention',
-	colorBlue: 'info',
-	colorGreen: 'success'
+    defaultFolder: '',
+    openAfterImport: true,
+    splitClippingsByBook: false,
+    includeFrontmatter: true,
+    defaultTags: 'reading, highlights',
+    notesHeading: 'Reading Notes',
+    reviewHeading: 'Book Review',
+    calloutType: 'Highlight',
+    calloutFold: 'none',
+    labelStyle: 'colored-html',
+    noteStyle: 'highlight',
+    highlightIcon: '🟨',
+    noteIcon: '📝',
+    colorMap: DEFAULT_COLOR_MAP
 };
-
-class KindleTransformationPlugin extends obsidian.Plugin {
-	async onload() {
-		await this.loadSettings();
-
-		// 【这里把 'wand' 改成了 'book-open'】📖
-		this.addRibbonIcon('book-open', 'Kindle Transformation', () => {
-			this.openFilePicker();
-		});
-
-		this.addCommand({
-			id: 'run-kindle-transformation',
-			name: 'Run Kindle Transformation',
-			callback: () => {
-				this.openFilePicker();
-			}
-		});
-
-		this.addSettingTab(new KindleTransformationSettingTab(this.app, this));
-	}
-
-	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
-	}
-
-	async saveSettings() {
-		await this.saveData(this.settings);
-	}
-
-	openFilePicker() {
-		new TransformationModal(this.app, async (fileContent, fileName) => {
-			const markdown = this.parseKindleHTML(fileContent);
-			
-			try {
-				const baseName = fileName.replace('.html', '');
-				const newFileName = `${baseName}.md`;
-				
-				let folderPath = this.settings.defaultFolder.trim();
-				let finalPath = '';
-				
-				if (folderPath === '' || folderPath === '/') {
-					finalPath = newFileName;
-				} else {
-					if (folderPath.startsWith('/')) folderPath = folderPath.substring(1);
-					if (folderPath.endsWith('/')) folderPath = folderPath.substring(0, folderPath.length - 1);
-					
-					finalPath = obsidian.normalizePath(folderPath + '/' + newFileName);
-					
-					const folderExists = this.app.vault.getAbstractFileByPath(folderPath);
-					if (!folderExists) {
-						await this.app.vault.createFolder(folderPath);
-					}
-				}
-				
-				await this.app.vault.create(finalPath, markdown);
-				new obsidian.Notice(`✨ Successfully transformed: ${finalPath}`);
-			} catch (e) {
-				new obsidian.Notice(`⚠️ Transformation failed: File might already exist.`);
-				console.error(e);
-			}
-		}).open();
-	}
-
-	parseKindleHTML(htmlString) {
-		const parser = new DOMParser();
-		const doc = parser.parseFromString(htmlString, 'text/html');
-
-		const title = doc.querySelector('.bookTitle')?.textContent?.trim() || "Unknown Title";
-		const author = doc.querySelector('.authors')?.textContent?.trim() || "Unknown Author";
-		let highlightCount = 0;
-		
-		let markdown = "";
-		const elements = doc.querySelectorAll('.sectionHeading, .noteHeading, .noteText');
-		
-		const colorMap = {
-			'yellow': this.settings.colorYellow || 'quote',
-			'aqua': this.settings.colorAqua || 'quote',
-			'pink': this.settings.colorPink || 'quote',
-			'orange': this.settings.colorOrange || 'quote',
-			'blue': this.settings.colorBlue || 'quote',
-			'green': this.settings.colorGreen || 'quote'
-		};
-
-		let i = 0;
-		while (i < elements.length) {
-			const el = elements[i];
-			if (el.classList.contains('sectionHeading')) {
-				markdown = markdown.trimEnd();
-				if (markdown !== "") {
-					markdown += `\n\n`; 
-				}
-				markdown += `## ${el.textContent?.trim()}\n\n`;
-				i++;
-			} else if (el.classList.contains('noteHeading')) {
-				const headingText = el.textContent?.trim() || "";
-				if (headingText.startsWith('Highlight')) {
-					highlightCount++;
-					const colorSpan = el.querySelector('span[class^="highlight_"]');
-					const rawColor = colorSpan ? colorSpan.textContent?.trim().toLowerCase() : 'default';
-					
-					const calloutType = colorMap[rawColor] || 'quote';
-					
-					const nextEl = elements[i + 1];
-					if (nextEl && nextEl.classList.contains('noteText')) {
-						const textContent = nextEl.textContent?.trim();
-						markdown += `> [!${calloutType}]\n> > ${textContent}\n\n`;
-						i += 2;
-					} else {
-						i++;
-					}
-				} else if (headingText.startsWith('Note')) {
-					const nextEl = elements[i + 1];
-					if (nextEl && nextEl.classList.contains('noteText')) {
-						const noteText = nextEl.textContent?.trim();
-						markdown = markdown.trimEnd();
-						markdown += `\n>\n> ✏️ **Note:** ${noteText}\n\n`;
-						i += 2;
-					} else {
-						i++;
-					}
-				} else {
-					i++;
-				}
-			} else {
-				i++;
-			}
-		}
-
-		const frontmatter = `---\ntitle: "${title}"\nauthor: "${author}"\nhighlights: ${highlightCount}\n---\n\n`;
-		return frontmatter + markdown.trimEnd() + "\n";
-	}
+const VALID_CALLOUT_FOLDS = ['none', 'open', 'closed'];
+const VALID_LABEL_STYLES = ['colored-html', 'bold-markdown', 'tag', 'plain'];
+const VALID_NOTE_STYLES = ['highlight', 'italic', 'bold', 'plain'];
+const HIGHLIGHT_KEYWORDS = [
+    'highlight',
+    '标注',
+    'ハイライト',
+    'markierung',
+    'surlignement',
+    'subrayado',
+    'evidenziazione',
+    'destaque'
+];
+const NOTE_KEYWORDS = [
+    'note',
+    '笔记',
+    'メモ',
+    'notiz',
+    'nota'
+];
+const BOOKMARK_KEYWORDS = [
+    'bookmark',
+    '书签',
+    'ブックマーク',
+    'lesezeichen',
+    'signet',
+    'marcador',
+    'segnalibro'
+];
+function cloneColorMap(rules) {
+    return rules.map((r) => ({
+        letter: r.letter,
+        color: sanitizeHexColor(r.color),
+        label: r.label
+    }));
 }
-
-class TransformationModal extends obsidian.Modal {
-	constructor(app, callback) {
-		super(app);
-		this.callback = callback;
-		this.selectedFile = null;
-	}
-
-	onOpen() {
-		const { contentEl } = this;
-		contentEl.empty();
-		
-		const container = contentEl.createDiv({
-			attr: { style: 'display: flex; flex-direction: column; align-items: center; padding: 10px; gap: 24px;' }
-		});
-
-		container.createEl("h2", { 
-			text: "Kindle Transformation",
-			attr: { style: 'margin: 0; font-weight: 600; letter-spacing: -0.5px; color: var(--text-normal);' }
-		});
-
-		const uploadBox = container.createEl('label', {
-			attr: { 
-				style: 'display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 140px; border: 2px dashed var(--background-modifier-border); border-radius: 12px; cursor: pointer; transition: all 0.2s ease; background-color: var(--background-primary-alt);' 
-			}
-		});
-
-		const icon = uploadBox.createSpan({ text: '📖', attr: { style: 'font-size: 36px; margin-bottom: 12px; opacity: 0.8; transition: transform 0.2s ease;' } });
-		const labelText = uploadBox.createSpan({ 
-			text: 'Click or Drag HTML file here', 
-			attr: { style: 'color: var(--text-muted); font-size: 14px; font-weight: 500;' } 
-		});
-
-		const input = uploadBox.createEl("input", {
-			type: "file",
-			attr: { accept: ".html", style: 'display: none;' }
-		});
-
-		const handleFile = (file) => {
-			if (file && file.name.endsWith('.html')) {
-				this.selectedFile = file;
-				icon.innerText = '✨';
-				icon.style.transform = 'scale(1.1)';
-				labelText.innerText = `Selected: ${file.name}`;
-				labelText.style.color = 'var(--interactive-accent)';
-				uploadBox.style.borderColor = 'var(--interactive-accent)';
-				uploadBox.style.backgroundColor = 'var(--background-primary-alt)';
-			} else {
-				new obsidian.Notice("Please select a valid HTML file.");
-				uploadBox.style.borderColor = 'var(--text-error)';
-			}
-		};
-
-		input.onchange = () => {
-			if (input.files?.length > 0) handleFile(input.files[0]);
-		};
-
-		uploadBox.ondragover = (e) => {
-			e.preventDefault();
-			uploadBox.style.borderColor = 'var(--interactive-accent)';
-			uploadBox.style.backgroundColor = 'var(--background-secondary)';
-			icon.style.transform = 'scale(1.1)';
-		};
-
-		uploadBox.ondragleave = (e) => {
-			e.preventDefault();
-			if (!this.selectedFile) {
-				uploadBox.style.borderColor = 'var(--background-modifier-border)';
-			}
-			uploadBox.style.backgroundColor = 'var(--background-primary-alt)';
-			icon.style.transform = 'scale(1)';
-		};
-
-		uploadBox.ondrop = (e) => {
-			e.preventDefault();
-			if (e.dataTransfer?.files?.length > 0) {
-				handleFile(e.dataTransfer.files[0]);
-			}
-		};
-
-		const btn = container.createEl("button", { 
-			text: "Start Transformation",
-			attr: { style: 'width: 100%; padding: 12px; border-radius: 8px; background-color: var(--interactive-accent); color: var(--text-on-accent); font-weight: 600; font-size: 15px; border: none; cursor: pointer; transition: opacity 0.2s ease;' }
-		});
-		
-		btn.onmouseover = () => btn.style.opacity = '0.9';
-		btn.onmouseout = () => btn.style.opacity = '1';
-
-		btn.onclick = () => {
-			const file = this.selectedFile;
-			if (file) {
-				const reader = new FileReader();
-				reader.onload = (e) => {
-					const content = e.target?.result;
-					this.callback(content, file.name);
-					this.close();
-				};
-				reader.readAsText(file);
-			} else {
-				new obsidian.Notice("Please select or drop an HTML file first.");
-			}
-		};
-	}
-
-	onClose() {
-		const { contentEl } = this;
-		contentEl.empty();
-	}
+function sanitizeHexColor(color) {
+    const trimmed = (color || '').trim();
+    return /^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/.test(trimmed) ? trimmed : '#d38400';
 }
-
-class KindleTransformationSettingTab extends obsidian.PluginSettingTab {
-	constructor(app, plugin) {
-		super(app, plugin);
-		this.plugin = plugin;
-	}
-
-	display() {
-		const { containerEl } = this;
-		containerEl.empty();
-
-		new obsidian.Setting(containerEl)
-			.setName('Save Folder')
-			.setDesc('Specify the folder to save your notes (e.g., Kindle/Notes). Leave blank to save in the root directory.')
-			.addText(text => text
-				.setPlaceholder('Enter path...')
-				.setValue(this.plugin.settings.defaultFolder)
-				.onChange(async (value) => {
-					this.plugin.settings.defaultFolder = value;
-					await this.plugin.saveSettings();
-				}));
-
-		containerEl.createEl('h3', { text: 'Callout Color Mapping', attr: {style: 'margin-top: 2em;'} });
-		containerEl.createEl('p', { 
-			text: 'Define the Obsidian Callout type for each Kindle highlight color (e.g., quote, info, todo, tip, success, question, warning, danger, bug).', 
-			attr: {style: 'color: var(--text-muted); font-size: 13px; margin-bottom: 1em;'} 
-		});
-
-		const colors = ['Yellow', 'Aqua', 'Pink', 'Orange', 'Blue', 'Green'];
-		colors.forEach(color => {
-			new obsidian.Setting(containerEl)
-				.setName(`${color} Highlight`)
-				.addText(text => text
-					.setPlaceholder('Callout type')
-					.setValue(this.plugin.settings[`color${color}`])
-					.onChange(async (value) => {
-						this.plugin.settings[`color${color}`] = value;
-						await this.plugin.saveSettings();
-					}));
-		});
-
-		const creditDiv = containerEl.createDiv({
-			attr: { style: 'margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--background-modifier-border); color: var(--text-muted); font-size: 12px; text-align: center;' }
-		});
-		creditDiv.innerHTML = 'Inspired by and upgraded from <a href="https://github.com/l2xu/kindle_html_importer" target="_blank" style="color: var(--text-accent);">l2xu/kindle_html_importer</a>.<br>Special thanks to the original author!';
-	}
+function escapeHtml(text) {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
-
-module.exports = KindleTransformationPlugin;
-//# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoibWFpbi5qcyIsInNvdXJjZXMiOlsibWFpbi50cyJdLCJzb3VyY2VzQ29udGVudCI6WyJpbXBvcnQgeyBNb2RhbCwgTm90aWNlLCBQbHVnaW4sIFBsdWdpblNldHRpbmdUYWIsIFNldHRpbmcsIG5vcm1hbGl6ZVBhdGggfSBmcm9tICdvYnNpZGlhbic7XHJcblxyXG5jb25zdCBERUZBVUxUX1NFVFRJTkdTID0ge1xyXG5cdGRlZmF1bHRGb2xkZXI6ICcnLFxyXG5cdGNvbG9yWWVsbG93OiAnaGlnaGxpZ2h0JyxcclxuXHRjb2xvckFxdWE6ICdpbXBvcnRhbnQnLFxyXG5cdGNvbG9yUGluazogJ3F1ZXN0aW9uJyxcclxuXHRjb2xvck9yYW5nZTogJ2F0dGVudGlvbicsXHJcblx0Y29sb3JCbHVlOiAnaW5mbycsXHJcblx0Y29sb3JHcmVlbjogJ3N1Y2Nlc3MnXHJcbn07XHJcblxyXG5leHBvcnQgZGVmYXVsdCBjbGFzcyBLaW5kbGVUcmFuc2Zvcm1hdGlvblBsdWdpbiBleHRlbmRzIFBsdWdpbiB7XHJcblx0YXN5bmMgb25sb2FkKCkge1xyXG5cdFx0YXdhaXQgdGhpcy5sb2FkU2V0dGluZ3MoKTtcclxuXHJcblx0XHQvLyDjgJDov5nph4zmioogJ3dhbmQnIOaUueaIkOS6hiAnYm9vay1vcGVuJ+OAkfCfk5ZcclxuXHRcdHRoaXMuYWRkUmliYm9uSWNvbignYm9vay1vcGVuJywgJ0tpbmRsZSBUcmFuc2Zvcm1hdGlvbicsICgpID0+IHtcclxuXHRcdFx0dGhpcy5vcGVuRmlsZVBpY2tlcigpO1xyXG5cdFx0fSk7XHJcblxyXG5cdFx0dGhpcy5hZGRDb21tYW5kKHtcclxuXHRcdFx0aWQ6ICdydW4ta2luZGxlLXRyYW5zZm9ybWF0aW9uJyxcclxuXHRcdFx0bmFtZTogJ1J1biBLaW5kbGUgVHJhbnNmb3JtYXRpb24nLFxyXG5cdFx0XHRjYWxsYmFjazogKCkgPT4ge1xyXG5cdFx0XHRcdHRoaXMub3BlbkZpbGVQaWNrZXIoKTtcclxuXHRcdFx0fVxyXG5cdFx0fSk7XHJcblxyXG5cdFx0dGhpcy5hZGRTZXR0aW5nVGFiKG5ldyBLaW5kbGVUcmFuc2Zvcm1hdGlvblNldHRpbmdUYWIodGhpcy5hcHAsIHRoaXMpKTtcclxuXHR9XHJcblxyXG5cdGFzeW5jIGxvYWRTZXR0aW5ncygpIHtcclxuXHRcdHRoaXMuc2V0dGluZ3MgPSBPYmplY3QuYXNzaWduKHt9LCBERUZBVUxUX1NFVFRJTkdTLCBhd2FpdCB0aGlzLmxvYWREYXRhKCkpO1xyXG5cdH1cclxuXHJcblx0YXN5bmMgc2F2ZVNldHRpbmdzKCkge1xyXG5cdFx0YXdhaXQgdGhpcy5zYXZlRGF0YSh0aGlzLnNldHRpbmdzKTtcclxuXHR9XHJcblxyXG5cdG9wZW5GaWxlUGlja2VyKCkge1xyXG5cdFx0bmV3IFRyYW5zZm9ybWF0aW9uTW9kYWwodGhpcy5hcHAsIGFzeW5jIChmaWxlQ29udGVudCwgZmlsZU5hbWUpID0+IHtcclxuXHRcdFx0Y29uc3QgbWFya2Rvd24gPSB0aGlzLnBhcnNlS2luZGxlSFRNTChmaWxlQ29udGVudCk7XHJcblx0XHRcdFxyXG5cdFx0XHR0cnkge1xyXG5cdFx0XHRcdGNvbnN0IGJhc2VOYW1lID0gZmlsZU5hbWUucmVwbGFjZSgnLmh0bWwnLCAnJyk7XHJcblx0XHRcdFx0Y29uc3QgbmV3RmlsZU5hbWUgPSBgJHtiYXNlTmFtZX0ubWRgO1xyXG5cdFx0XHRcdFxyXG5cdFx0XHRcdGxldCBmb2xkZXJQYXRoID0gdGhpcy5zZXR0aW5ncy5kZWZhdWx0Rm9sZGVyLnRyaW0oKTtcclxuXHRcdFx0XHRsZXQgZmluYWxQYXRoID0gJyc7XHJcblx0XHRcdFx0XHJcblx0XHRcdFx0aWYgKGZvbGRlclBhdGggPT09ICcnIHx8IGZvbGRlclBhdGggPT09ICcvJykge1xyXG5cdFx0XHRcdFx0ZmluYWxQYXRoID0gbmV3RmlsZU5hbWU7XHJcblx0XHRcdFx0fSBlbHNlIHtcclxuXHRcdFx0XHRcdGlmIChmb2xkZXJQYXRoLnN0YXJ0c1dpdGgoJy8nKSkgZm9sZGVyUGF0aCA9IGZvbGRlclBhdGguc3Vic3RyaW5nKDEpO1xyXG5cdFx0XHRcdFx0aWYgKGZvbGRlclBhdGguZW5kc1dpdGgoJy8nKSkgZm9sZGVyUGF0aCA9IGZvbGRlclBhdGguc3Vic3RyaW5nKDAsIGZvbGRlclBhdGgubGVuZ3RoIC0gMSk7XHJcblx0XHRcdFx0XHRcclxuXHRcdFx0XHRcdGZpbmFsUGF0aCA9IG5vcm1hbGl6ZVBhdGgoZm9sZGVyUGF0aCArICcvJyArIG5ld0ZpbGVOYW1lKTtcclxuXHRcdFx0XHRcdFxyXG5cdFx0XHRcdFx0Y29uc3QgZm9sZGVyRXhpc3RzID0gdGhpcy5hcHAudmF1bHQuZ2V0QWJzdHJhY3RGaWxlQnlQYXRoKGZvbGRlclBhdGgpO1xyXG5cdFx0XHRcdFx0aWYgKCFmb2xkZXJFeGlzdHMpIHtcclxuXHRcdFx0XHRcdFx0YXdhaXQgdGhpcy5hcHAudmF1bHQuY3JlYXRlRm9sZGVyKGZvbGRlclBhdGgpO1xyXG5cdFx0XHRcdFx0fVxyXG5cdFx0XHRcdH1cclxuXHRcdFx0XHRcclxuXHRcdFx0XHRhd2FpdCB0aGlzLmFwcC52YXVsdC5jcmVhdGUoZmluYWxQYXRoLCBtYXJrZG93bik7XHJcblx0XHRcdFx0bmV3IE5vdGljZShg4pyoIFN1Y2Nlc3NmdWxseSB0cmFuc2Zvcm1lZDogJHtmaW5hbFBhdGh9YCk7XHJcblx0XHRcdH0gY2F0Y2ggKGUpIHtcclxuXHRcdFx0XHRuZXcgTm90aWNlKGDimqDvuI8gVHJhbnNmb3JtYXRpb24gZmFpbGVkOiBGaWxlIG1pZ2h0IGFscmVhZHkgZXhpc3QuYCk7XHJcblx0XHRcdFx0Y29uc29sZS5lcnJvcihlKTtcclxuXHRcdFx0fVxyXG5cdFx0fSkub3BlbigpO1xyXG5cdH1cclxuXHJcblx0cGFyc2VLaW5kbGVIVE1MKGh0bWxTdHJpbmcpIHtcclxuXHRcdGNvbnN0IHBhcnNlciA9IG5ldyBET01QYXJzZXIoKTtcclxuXHRcdGNvbnN0IGRvYyA9IHBhcnNlci5wYXJzZUZyb21TdHJpbmcoaHRtbFN0cmluZywgJ3RleHQvaHRtbCcpO1xyXG5cclxuXHRcdGNvbnN0IHRpdGxlID0gZG9jLnF1ZXJ5U2VsZWN0b3IoJy5ib29rVGl0bGUnKT8udGV4dENvbnRlbnQ/LnRyaW0oKSB8fCBcIlVua25vd24gVGl0bGVcIjtcclxuXHRcdGNvbnN0IGF1dGhvciA9IGRvYy5xdWVyeVNlbGVjdG9yKCcuYXV0aG9ycycpPy50ZXh0Q29udGVudD8udHJpbSgpIHx8IFwiVW5rbm93biBBdXRob3JcIjtcclxuXHRcdGxldCBoaWdobGlnaHRDb3VudCA9IDA7XHJcblx0XHRcclxuXHRcdGxldCBtYXJrZG93biA9IFwiXCI7XHJcblx0XHRjb25zdCBlbGVtZW50cyA9IGRvYy5xdWVyeVNlbGVjdG9yQWxsKCcuc2VjdGlvbkhlYWRpbmcsIC5ub3RlSGVhZGluZywgLm5vdGVUZXh0Jyk7XHJcblx0XHRcclxuXHRcdGNvbnN0IGNvbG9yTWFwID0ge1xyXG5cdFx0XHQneWVsbG93JzogdGhpcy5zZXR0aW5ncy5jb2xvclllbGxvdyB8fCAncXVvdGUnLFxyXG5cdFx0XHQnYXF1YSc6IHRoaXMuc2V0dGluZ3MuY29sb3JBcXVhIHx8ICdxdW90ZScsXHJcblx0XHRcdCdwaW5rJzogdGhpcy5zZXR0aW5ncy5jb2xvclBpbmsgfHwgJ3F1b3RlJyxcclxuXHRcdFx0J29yYW5nZSc6IHRoaXMuc2V0dGluZ3MuY29sb3JPcmFuZ2UgfHwgJ3F1b3RlJyxcclxuXHRcdFx0J2JsdWUnOiB0aGlzLnNldHRpbmdzLmNvbG9yQmx1ZSB8fCAncXVvdGUnLFxyXG5cdFx0XHQnZ3JlZW4nOiB0aGlzLnNldHRpbmdzLmNvbG9yR3JlZW4gfHwgJ3F1b3RlJ1xyXG5cdFx0fTtcclxuXHJcblx0XHRsZXQgaSA9IDA7XHJcblx0XHR3aGlsZSAoaSA8IGVsZW1lbnRzLmxlbmd0aCkge1xyXG5cdFx0XHRjb25zdCBlbCA9IGVsZW1lbnRzW2ldO1xyXG5cdFx0XHRpZiAoZWwuY2xhc3NMaXN0LmNvbnRhaW5zKCdzZWN0aW9uSGVhZGluZycpKSB7XHJcblx0XHRcdFx0bWFya2Rvd24gPSBtYXJrZG93bi50cmltRW5kKCk7XHJcblx0XHRcdFx0aWYgKG1hcmtkb3duICE9PSBcIlwiKSB7XHJcblx0XHRcdFx0XHRtYXJrZG93biArPSBgXFxuXFxuYDsgXHJcblx0XHRcdFx0fVxyXG5cdFx0XHRcdG1hcmtkb3duICs9IGAjIyAke2VsLnRleHRDb250ZW50Py50cmltKCl9XFxuXFxuYDtcclxuXHRcdFx0XHRpKys7XHJcblx0XHRcdH0gZWxzZSBpZiAoZWwuY2xhc3NMaXN0LmNvbnRhaW5zKCdub3RlSGVhZGluZycpKSB7XHJcblx0XHRcdFx0Y29uc3QgaGVhZGluZ1RleHQgPSBlbC50ZXh0Q29udGVudD8udHJpbSgpIHx8IFwiXCI7XHJcblx0XHRcdFx0aWYgKGhlYWRpbmdUZXh0LnN0YXJ0c1dpdGgoJ0hpZ2hsaWdodCcpKSB7XHJcblx0XHRcdFx0XHRoaWdobGlnaHRDb3VudCsrO1xyXG5cdFx0XHRcdFx0Y29uc3QgY29sb3JTcGFuID0gZWwucXVlcnlTZWxlY3Rvcignc3BhbltjbGFzc149XCJoaWdobGlnaHRfXCJdJyk7XHJcblx0XHRcdFx0XHRjb25zdCByYXdDb2xvciA9IGNvbG9yU3BhbiA/IGNvbG9yU3Bhbi50ZXh0Q29udGVudD8udHJpbSgpLnRvTG93ZXJDYXNlKCkgOiAnZGVmYXVsdCc7XHJcblx0XHRcdFx0XHRcclxuXHRcdFx0XHRcdGNvbnN0IGNhbGxvdXRUeXBlID0gY29sb3JNYXBbcmF3Q29sb3JdIHx8ICdxdW90ZSc7XHJcblx0XHRcdFx0XHRcclxuXHRcdFx0XHRcdGNvbnN0IG5leHRFbCA9IGVsZW1lbnRzW2kgKyAxXTtcclxuXHRcdFx0XHRcdGlmIChuZXh0RWwgJiYgbmV4dEVsLmNsYXNzTGlzdC5jb250YWlucygnbm90ZVRleHQnKSkge1xyXG5cdFx0XHRcdFx0XHRjb25zdCB0ZXh0Q29udGVudCA9IG5leHRFbC50ZXh0Q29udGVudD8udHJpbSgpO1xyXG5cdFx0XHRcdFx0XHRtYXJrZG93biArPSBgPiBbISR7Y2FsbG91dFR5cGV9XVxcbj4gPiAke3RleHRDb250ZW50fVxcblxcbmA7XHJcblx0XHRcdFx0XHRcdGkgKz0gMjtcclxuXHRcdFx0XHRcdH0gZWxzZSB7XHJcblx0XHRcdFx0XHRcdGkrKztcclxuXHRcdFx0XHRcdH1cclxuXHRcdFx0XHR9IGVsc2UgaWYgKGhlYWRpbmdUZXh0LnN0YXJ0c1dpdGgoJ05vdGUnKSkge1xyXG5cdFx0XHRcdFx0Y29uc3QgbmV4dEVsID0gZWxlbWVudHNbaSArIDFdO1xyXG5cdFx0XHRcdFx0aWYgKG5leHRFbCAmJiBuZXh0RWwuY2xhc3NMaXN0LmNvbnRhaW5zKCdub3RlVGV4dCcpKSB7XHJcblx0XHRcdFx0XHRcdGNvbnN0IG5vdGVUZXh0ID0gbmV4dEVsLnRleHRDb250ZW50Py50cmltKCk7XHJcblx0XHRcdFx0XHRcdG1hcmtkb3duID0gbWFya2Rvd24udHJpbUVuZCgpO1xyXG5cdFx0XHRcdFx0XHRtYXJrZG93biArPSBgXFxuPlxcbj4g4pyP77iPICoqTm90ZToqKiAke25vdGVUZXh0fVxcblxcbmA7XHJcblx0XHRcdFx0XHRcdGkgKz0gMjtcclxuXHRcdFx0XHRcdH0gZWxzZSB7XHJcblx0XHRcdFx0XHRcdGkrKztcclxuXHRcdFx0XHRcdH1cclxuXHRcdFx0XHR9IGVsc2Uge1xyXG5cdFx0XHRcdFx0aSsrO1xyXG5cdFx0XHRcdH1cclxuXHRcdFx0fSBlbHNlIHtcclxuXHRcdFx0XHRpKys7XHJcblx0XHRcdH1cclxuXHRcdH1cclxuXHJcblx0XHRjb25zdCBmcm9udG1hdHRlciA9IGAtLS1cXG50aXRsZTogXCIke3RpdGxlfVwiXFxuYXV0aG9yOiBcIiR7YXV0aG9yfVwiXFxuaGlnaGxpZ2h0czogJHtoaWdobGlnaHRDb3VudH1cXG4tLS1cXG5cXG5gO1xyXG5cdFx0cmV0dXJuIGZyb250bWF0dGVyICsgbWFya2Rvd24udHJpbUVuZCgpICsgXCJcXG5cIjtcclxuXHR9XHJcbn1cclxuXHJcbmNsYXNzIFRyYW5zZm9ybWF0aW9uTW9kYWwgZXh0ZW5kcyBNb2RhbCB7XHJcblx0Y29uc3RydWN0b3IoYXBwLCBjYWxsYmFjaykge1xyXG5cdFx0c3VwZXIoYXBwKTtcclxuXHRcdHRoaXMuY2FsbGJhY2sgPSBjYWxsYmFjaztcclxuXHRcdHRoaXMuc2VsZWN0ZWRGaWxlID0gbnVsbDtcclxuXHR9XHJcblxyXG5cdG9uT3BlbigpIHtcclxuXHRcdGNvbnN0IHsgY29udGVudEVsIH0gPSB0aGlzO1xyXG5cdFx0Y29udGVudEVsLmVtcHR5KCk7XHJcblx0XHRcclxuXHRcdGNvbnN0IGNvbnRhaW5lciA9IGNvbnRlbnRFbC5jcmVhdGVEaXYoe1xyXG5cdFx0XHRhdHRyOiB7IHN0eWxlOiAnZGlzcGxheTogZmxleDsgZmxleC1kaXJlY3Rpb246IGNvbHVtbjsgYWxpZ24taXRlbXM6IGNlbnRlcjsgcGFkZGluZzogMTBweDsgZ2FwOiAyNHB4OycgfVxyXG5cdFx0fSk7XHJcblxyXG5cdFx0Y29udGFpbmVyLmNyZWF0ZUVsKFwiaDJcIiwgeyBcclxuXHRcdFx0dGV4dDogXCJLaW5kbGUgVHJhbnNmb3JtYXRpb25cIixcclxuXHRcdFx0YXR0cjogeyBzdHlsZTogJ21hcmdpbjogMDsgZm9udC13ZWlnaHQ6IDYwMDsgbGV0dGVyLXNwYWNpbmc6IC0wLjVweDsgY29sb3I6IHZhcigtLXRleHQtbm9ybWFsKTsnIH1cclxuXHRcdH0pO1xyXG5cclxuXHRcdGNvbnN0IHVwbG9hZEJveCA9IGNvbnRhaW5lci5jcmVhdGVFbCgnbGFiZWwnLCB7XHJcblx0XHRcdGF0dHI6IHsgXHJcblx0XHRcdFx0c3R5bGU6ICdkaXNwbGF5OiBmbGV4OyBmbGV4LWRpcmVjdGlvbjogY29sdW1uOyBhbGlnbi1pdGVtczogY2VudGVyOyBqdXN0aWZ5LWNvbnRlbnQ6IGNlbnRlcjsgd2lkdGg6IDEwMCU7IGhlaWdodDogMTQwcHg7IGJvcmRlcjogMnB4IGRhc2hlZCB2YXIoLS1iYWNrZ3JvdW5kLW1vZGlmaWVyLWJvcmRlcik7IGJvcmRlci1yYWRpdXM6IDEycHg7IGN1cnNvcjogcG9pbnRlcjsgdHJhbnNpdGlvbjogYWxsIDAuMnMgZWFzZTsgYmFja2dyb3VuZC1jb2xvcjogdmFyKC0tYmFja2dyb3VuZC1wcmltYXJ5LWFsdCk7JyBcclxuXHRcdFx0fVxyXG5cdFx0fSk7XHJcblxyXG5cdFx0Y29uc3QgaWNvbiA9IHVwbG9hZEJveC5jcmVhdGVTcGFuKHsgdGV4dDogJ/Cfk5YnLCBhdHRyOiB7IHN0eWxlOiAnZm9udC1zaXplOiAzNnB4OyBtYXJnaW4tYm90dG9tOiAxMnB4OyBvcGFjaXR5OiAwLjg7IHRyYW5zaXRpb246IHRyYW5zZm9ybSAwLjJzIGVhc2U7JyB9IH0pO1xyXG5cdFx0Y29uc3QgbGFiZWxUZXh0ID0gdXBsb2FkQm94LmNyZWF0ZVNwYW4oeyBcclxuXHRcdFx0dGV4dDogJ0NsaWNrIG9yIERyYWcgSFRNTCBmaWxlIGhlcmUnLCBcclxuXHRcdFx0YXR0cjogeyBzdHlsZTogJ2NvbG9yOiB2YXIoLS10ZXh0LW11dGVkKTsgZm9udC1zaXplOiAxNHB4OyBmb250LXdlaWdodDogNTAwOycgfSBcclxuXHRcdH0pO1xyXG5cclxuXHRcdGNvbnN0IGlucHV0ID0gdXBsb2FkQm94LmNyZWF0ZUVsKFwiaW5wdXRcIiwge1xyXG5cdFx0XHR0eXBlOiBcImZpbGVcIixcclxuXHRcdFx0YXR0cjogeyBhY2NlcHQ6IFwiLmh0bWxcIiwgc3R5bGU6ICdkaXNwbGF5OiBub25lOycgfVxyXG5cdFx0fSk7XHJcblxyXG5cdFx0Y29uc3QgaGFuZGxlRmlsZSA9IChmaWxlKSA9PiB7XHJcblx0XHRcdGlmIChmaWxlICYmIGZpbGUubmFtZS5lbmRzV2l0aCgnLmh0bWwnKSkge1xyXG5cdFx0XHRcdHRoaXMuc2VsZWN0ZWRGaWxlID0gZmlsZTtcclxuXHRcdFx0XHRpY29uLmlubmVyVGV4dCA9ICfinKgnO1xyXG5cdFx0XHRcdGljb24uc3R5bGUudHJhbnNmb3JtID0gJ3NjYWxlKDEuMSknO1xyXG5cdFx0XHRcdGxhYmVsVGV4dC5pbm5lclRleHQgPSBgU2VsZWN0ZWQ6ICR7ZmlsZS5uYW1lfWA7XHJcblx0XHRcdFx0bGFiZWxUZXh0LnN0eWxlLmNvbG9yID0gJ3ZhcigtLWludGVyYWN0aXZlLWFjY2VudCknO1xyXG5cdFx0XHRcdHVwbG9hZEJveC5zdHlsZS5ib3JkZXJDb2xvciA9ICd2YXIoLS1pbnRlcmFjdGl2ZS1hY2NlbnQpJztcclxuXHRcdFx0XHR1cGxvYWRCb3guc3R5bGUuYmFja2dyb3VuZENvbG9yID0gJ3ZhcigtLWJhY2tncm91bmQtcHJpbWFyeS1hbHQpJztcclxuXHRcdFx0fSBlbHNlIHtcclxuXHRcdFx0XHRuZXcgTm90aWNlKFwiUGxlYXNlIHNlbGVjdCBhIHZhbGlkIEhUTUwgZmlsZS5cIik7XHJcblx0XHRcdFx0dXBsb2FkQm94LnN0eWxlLmJvcmRlckNvbG9yID0gJ3ZhcigtLXRleHQtZXJyb3IpJztcclxuXHRcdFx0fVxyXG5cdFx0fTtcclxuXHJcblx0XHRpbnB1dC5vbmNoYW5nZSA9ICgpID0+IHtcclxuXHRcdFx0aWYgKGlucHV0LmZpbGVzPy5sZW5ndGggPiAwKSBoYW5kbGVGaWxlKGlucHV0LmZpbGVzWzBdKTtcclxuXHRcdH07XHJcblxyXG5cdFx0dXBsb2FkQm94Lm9uZHJhZ292ZXIgPSAoZSkgPT4ge1xyXG5cdFx0XHRlLnByZXZlbnREZWZhdWx0KCk7XHJcblx0XHRcdHVwbG9hZEJveC5zdHlsZS5ib3JkZXJDb2xvciA9ICd2YXIoLS1pbnRlcmFjdGl2ZS1hY2NlbnQpJztcclxuXHRcdFx0dXBsb2FkQm94LnN0eWxlLmJhY2tncm91bmRDb2xvciA9ICd2YXIoLS1iYWNrZ3JvdW5kLXNlY29uZGFyeSknO1xyXG5cdFx0XHRpY29uLnN0eWxlLnRyYW5zZm9ybSA9ICdzY2FsZSgxLjEpJztcclxuXHRcdH07XHJcblxyXG5cdFx0dXBsb2FkQm94Lm9uZHJhZ2xlYXZlID0gKGUpID0+IHtcclxuXHRcdFx0ZS5wcmV2ZW50RGVmYXVsdCgpO1xyXG5cdFx0XHRpZiAoIXRoaXMuc2VsZWN0ZWRGaWxlKSB7XHJcblx0XHRcdFx0dXBsb2FkQm94LnN0eWxlLmJvcmRlckNvbG9yID0gJ3ZhcigtLWJhY2tncm91bmQtbW9kaWZpZXItYm9yZGVyKSc7XHJcblx0XHRcdH1cclxuXHRcdFx0dXBsb2FkQm94LnN0eWxlLmJhY2tncm91bmRDb2xvciA9ICd2YXIoLS1iYWNrZ3JvdW5kLXByaW1hcnktYWx0KSc7XHJcblx0XHRcdGljb24uc3R5bGUudHJhbnNmb3JtID0gJ3NjYWxlKDEpJztcclxuXHRcdH07XHJcblxyXG5cdFx0dXBsb2FkQm94Lm9uZHJvcCA9IChlKSA9PiB7XHJcblx0XHRcdGUucHJldmVudERlZmF1bHQoKTtcclxuXHRcdFx0aWYgKGUuZGF0YVRyYW5zZmVyPy5maWxlcz8ubGVuZ3RoID4gMCkge1xyXG5cdFx0XHRcdGhhbmRsZUZpbGUoZS5kYXRhVHJhbnNmZXIuZmlsZXNbMF0pO1xyXG5cdFx0XHR9XHJcblx0XHR9O1xyXG5cclxuXHRcdGNvbnN0IGJ0biA9IGNvbnRhaW5lci5jcmVhdGVFbChcImJ1dHRvblwiLCB7IFxyXG5cdFx0XHR0ZXh0OiBcIlN0YXJ0IFRyYW5zZm9ybWF0aW9uXCIsXHJcblx0XHRcdGF0dHI6IHsgc3R5bGU6ICd3aWR0aDogMTAwJTsgcGFkZGluZzogMTJweDsgYm9yZGVyLXJhZGl1czogOHB4OyBiYWNrZ3JvdW5kLWNvbG9yOiB2YXIoLS1pbnRlcmFjdGl2ZS1hY2NlbnQpOyBjb2xvcjogdmFyKC0tdGV4dC1vbi1hY2NlbnQpOyBmb250LXdlaWdodDogNjAwOyBmb250LXNpemU6IDE1cHg7IGJvcmRlcjogbm9uZTsgY3Vyc29yOiBwb2ludGVyOyB0cmFuc2l0aW9uOiBvcGFjaXR5IDAuMnMgZWFzZTsnIH1cclxuXHRcdH0pO1xyXG5cdFx0XHJcblx0XHRidG4ub25tb3VzZW92ZXIgPSAoKSA9PiBidG4uc3R5bGUub3BhY2l0eSA9ICcwLjknO1xyXG5cdFx0YnRuLm9ubW91c2VvdXQgPSAoKSA9PiBidG4uc3R5bGUub3BhY2l0eSA9ICcxJztcclxuXHJcblx0XHRidG4ub25jbGljayA9ICgpID0+IHtcclxuXHRcdFx0Y29uc3QgZmlsZSA9IHRoaXMuc2VsZWN0ZWRGaWxlO1xyXG5cdFx0XHRpZiAoZmlsZSkge1xyXG5cdFx0XHRcdGNvbnN0IHJlYWRlciA9IG5ldyBGaWxlUmVhZGVyKCk7XHJcblx0XHRcdFx0cmVhZGVyLm9ubG9hZCA9IChlKSA9PiB7XHJcblx0XHRcdFx0XHRjb25zdCBjb250ZW50ID0gZS50YXJnZXQ/LnJlc3VsdDtcclxuXHRcdFx0XHRcdHRoaXMuY2FsbGJhY2soY29udGVudCwgZmlsZS5uYW1lKTtcclxuXHRcdFx0XHRcdHRoaXMuY2xvc2UoKTtcclxuXHRcdFx0XHR9O1xyXG5cdFx0XHRcdHJlYWRlci5yZWFkQXNUZXh0KGZpbGUpO1xyXG5cdFx0XHR9IGVsc2Uge1xyXG5cdFx0XHRcdG5ldyBOb3RpY2UoXCJQbGVhc2Ugc2VsZWN0IG9yIGRyb3AgYW4gSFRNTCBmaWxlIGZpcnN0LlwiKTtcclxuXHRcdFx0fVxyXG5cdFx0fTtcclxuXHR9XHJcblxyXG5cdG9uQ2xvc2UoKSB7XHJcblx0XHRjb25zdCB7IGNvbnRlbnRFbCB9ID0gdGhpcztcclxuXHRcdGNvbnRlbnRFbC5lbXB0eSgpO1xyXG5cdH1cclxufVxyXG5cclxuY2xhc3MgS2luZGxlVHJhbnNmb3JtYXRpb25TZXR0aW5nVGFiIGV4dGVuZHMgUGx1Z2luU2V0dGluZ1RhYiB7XHJcblx0Y29uc3RydWN0b3IoYXBwLCBwbHVnaW4pIHtcclxuXHRcdHN1cGVyKGFwcCwgcGx1Z2luKTtcclxuXHRcdHRoaXMucGx1Z2luID0gcGx1Z2luO1xyXG5cdH1cclxuXHJcblx0ZGlzcGxheSgpIHtcclxuXHRcdGNvbnN0IHsgY29udGFpbmVyRWwgfSA9IHRoaXM7XHJcblx0XHRjb250YWluZXJFbC5lbXB0eSgpO1xyXG5cclxuXHRcdG5ldyBTZXR0aW5nKGNvbnRhaW5lckVsKVxyXG5cdFx0XHQuc2V0TmFtZSgnU2F2ZSBGb2xkZXInKVxyXG5cdFx0XHQuc2V0RGVzYygnU3BlY2lmeSB0aGUgZm9sZGVyIHRvIHNhdmUgeW91ciBub3RlcyAoZS5nLiwgS2luZGxlL05vdGVzKS4gTGVhdmUgYmxhbmsgdG8gc2F2ZSBpbiB0aGUgcm9vdCBkaXJlY3RvcnkuJylcclxuXHRcdFx0LmFkZFRleHQodGV4dCA9PiB0ZXh0XHJcblx0XHRcdFx0LnNldFBsYWNlaG9sZGVyKCdFbnRlciBwYXRoLi4uJylcclxuXHRcdFx0XHQuc2V0VmFsdWUodGhpcy5wbHVnaW4uc2V0dGluZ3MuZGVmYXVsdEZvbGRlcilcclxuXHRcdFx0XHQub25DaGFuZ2UoYXN5bmMgKHZhbHVlKSA9PiB7XHJcblx0XHRcdFx0XHR0aGlzLnBsdWdpbi5zZXR0aW5ncy5kZWZhdWx0Rm9sZGVyID0gdmFsdWU7XHJcblx0XHRcdFx0XHRhd2FpdCB0aGlzLnBsdWdpbi5zYXZlU2V0dGluZ3MoKTtcclxuXHRcdFx0XHR9KSk7XHJcblxyXG5cdFx0Y29udGFpbmVyRWwuY3JlYXRlRWwoJ2gzJywgeyB0ZXh0OiAnQ2FsbG91dCBDb2xvciBNYXBwaW5nJywgYXR0cjoge3N0eWxlOiAnbWFyZ2luLXRvcDogMmVtOyd9IH0pO1xyXG5cdFx0Y29udGFpbmVyRWwuY3JlYXRlRWwoJ3AnLCB7IFxyXG5cdFx0XHR0ZXh0OiAnRGVmaW5lIHRoZSBPYnNpZGlhbiBDYWxsb3V0IHR5cGUgZm9yIGVhY2ggS2luZGxlIGhpZ2hsaWdodCBjb2xvciAoZS5nLiwgcXVvdGUsIGluZm8sIHRvZG8sIHRpcCwgc3VjY2VzcywgcXVlc3Rpb24sIHdhcm5pbmcsIGRhbmdlciwgYnVnKS4nLCBcclxuXHRcdFx0YXR0cjoge3N0eWxlOiAnY29sb3I6IHZhcigtLXRleHQtbXV0ZWQpOyBmb250LXNpemU6IDEzcHg7IG1hcmdpbi1ib3R0b206IDFlbTsnfSBcclxuXHRcdH0pO1xyXG5cclxuXHRcdGNvbnN0IGNvbG9ycyA9IFsnWWVsbG93JywgJ0FxdWEnLCAnUGluaycsICdPcmFuZ2UnLCAnQmx1ZScsICdHcmVlbiddO1xyXG5cdFx0Y29sb3JzLmZvckVhY2goY29sb3IgPT4ge1xyXG5cdFx0XHRuZXcgU2V0dGluZyhjb250YWluZXJFbClcclxuXHRcdFx0XHQuc2V0TmFtZShgJHtjb2xvcn0gSGlnaGxpZ2h0YClcclxuXHRcdFx0XHQuYWRkVGV4dCh0ZXh0ID0+IHRleHRcclxuXHRcdFx0XHRcdC5zZXRQbGFjZWhvbGRlcignQ2FsbG91dCB0eXBlJylcclxuXHRcdFx0XHRcdC5zZXRWYWx1ZSh0aGlzLnBsdWdpbi5zZXR0aW5nc1tgY29sb3Ike2NvbG9yfWBdKVxyXG5cdFx0XHRcdFx0Lm9uQ2hhbmdlKGFzeW5jICh2YWx1ZSkgPT4ge1xyXG5cdFx0XHRcdFx0XHR0aGlzLnBsdWdpbi5zZXR0aW5nc1tgY29sb3Ike2NvbG9yfWBdID0gdmFsdWU7XHJcblx0XHRcdFx0XHRcdGF3YWl0IHRoaXMucGx1Z2luLnNhdmVTZXR0aW5ncygpO1xyXG5cdFx0XHRcdFx0fSkpO1xyXG5cdFx0fSk7XHJcblxyXG5cdFx0Y29uc3QgY3JlZGl0RGl2ID0gY29udGFpbmVyRWwuY3JlYXRlRGl2KHtcclxuXHRcdFx0YXR0cjogeyBzdHlsZTogJ21hcmdpbi10b3A6IDQwcHg7IHBhZGRpbmctdG9wOiAyMHB4OyBib3JkZXItdG9wOiAxcHggc29saWQgdmFyKC0tYmFja2dyb3VuZC1tb2RpZmllci1ib3JkZXIpOyBjb2xvcjogdmFyKC0tdGV4dC1tdXRlZCk7IGZvbnQtc2l6ZTogMTJweDsgdGV4dC1hbGlnbjogY2VudGVyOycgfVxyXG5cdFx0fSk7XHJcblx0XHRjcmVkaXREaXYuaW5uZXJIVE1MID0gJ0luc3BpcmVkIGJ5IGFuZCB1cGdyYWRlZCBmcm9tIDxhIGhyZWY9XCJodHRwczovL2dpdGh1Yi5jb20vbDJ4dS9raW5kbGVfaHRtbF9pbXBvcnRlclwiIHRhcmdldD1cIl9ibGFua1wiIHN0eWxlPVwiY29sb3I6IHZhcigtLXRleHQtYWNjZW50KTtcIj5sMnh1L2tpbmRsZV9odG1sX2ltcG9ydGVyPC9hPi48YnI+U3BlY2lhbCB0aGFua3MgdG8gdGhlIG9yaWdpbmFsIGF1dGhvciEnO1xyXG5cdH1cclxufSJdLCJuYW1lcyI6WyJQbHVnaW4iLCJub3JtYWxpemVQYXRoIiwiTm90aWNlIiwiTW9kYWwiLCJQbHVnaW5TZXR0aW5nVGFiIiwiU2V0dGluZyJdLCJtYXBwaW5ncyI6Ijs7OztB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
+function sanitizeCalloutType(raw) {
+    const cleaned = (raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    return cleaned || 'Highlight';
+}
+function sanitizeTag(raw) {
+    return raw
+        .trim()
+        .replace(/^#+/, '')
+        .replace(/\s+/g, '-')
+        .replace(/[^\p{L}\p{N}_/-]/gu, '');
+}
+function yamlQuote(value) {
+    const cleaned = value.replace(/\r?\n/g, ' ').trim();
+    return `"${cleaned.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+function sanitizeFileName(rawName) {
+    return (rawName
+        .replace(/\.(html?|txt|md|annotation|json)$/i, '')
+        .replace(/\s*-\s*Notebook$/i, '')
+        .replace(/[\\/:*?"<>|]/g, '-')
+        .replace(/\s+/g, ' ')
+        .trim() || 'Reading Notes');
+}
+function normalizeLines(text) {
+    return text
+        .replace(/\r\n/g, '\n')
+        .replace(/\r/g, '\n')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+}
+function formatBlockquoteText(text) {
+    return normalizeLines(text).join('\n>   ');
+}
+function formatNoteLines(noteText, noteIcon, style) {
+    const lines = normalizeLines(noteText);
+    if (lines.length === 0)
+        return '';
+    const wrapLine = (line) => {
+        switch (style) {
+            case 'highlight':
+                return `==${line}==`;
+            case 'italic':
+                return `*${line}*`;
+            case 'bold':
+                return `**${line}**`;
+            case 'plain':
+            default:
+                return line;
+        }
+    };
+    return (lines
+        .map((line, idx) => {
+        const prefix = idx === 0 && noteIcon ? `${noteIcon} ` : '';
+        return `>   ${wrapLine(`${prefix}${line}`)}`;
+    })
+        .join('\n') + '\n');
+}
+function containsAnyKeyword(text, keywords) {
+    const lower = text.toLowerCase();
+    return keywords.some((kw) => lower.includes(kw));
+}
+function extractLocationRange(metaLine) {
+    // Matches "Location 123-125", "位置 #123-125", "Loc. 123", "page 12"
+    const locMatch = metaLine.match(/(?:location|loc\.?|位置|pos\.?|emplacement|posición)\s*#?(\d+)(?:\s*[-–]\s*(\d+))?/i);
+    if (locMatch) {
+        const start = parseInt(locMatch[1], 10);
+        const end = locMatch[2] ? parseInt(locMatch[2], 10) : start;
+        return { start, end };
+    }
+    const pageMatch = metaLine.match(/(?:page|p\.?|第)\s*(\d+)(?:\s*[-–]\s*(\d+))?/i);
+    if (pageMatch) {
+        const start = parseInt(pageMatch[1], 10);
+        const end = pageMatch[2] ? parseInt(pageMatch[2], 10) : start;
+        return { start, end };
+    }
+    return null;
+}
+function getTodayDateString() {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+}
+class KindleTransformationPlugin extends obsidian_1.Plugin {
+    constructor() {
+        super(...arguments);
+        this.settings = {
+            ...DEFAULT_SETTINGS,
+            colorMap: cloneColorMap(DEFAULT_COLOR_MAP)
+        };
+    }
+    async onload() {
+        await this.loadSettings();
+        this.addRibbonIcon('book', 'Kindle Transformation', () => {
+            this.openFilePicker();
+        });
+        this.addCommand({
+            id: 'run-kindle-import',
+            name: 'Import Reading Notes (Kindle / Readest / Thorium / TXT / MD)',
+            callback: () => {
+                this.openFilePicker();
+            }
+        });
+        this.addSettingTab(new KindleTransformationSettingTab(this.app, this));
+    }
+    async loadSettings() {
+        const saved = await this.loadData();
+        const validColorMap = saved && Array.isArray(saved.colorMap) && saved.colorMap.length > 0
+            ? saved.colorMap
+                .filter((item) => Boolean(item) &&
+                typeof item.letter === 'string' &&
+                typeof item.color === 'string' &&
+                typeof item.label === 'string')
+                .map((item) => ({
+                letter: item.letter.trim().toUpperCase().slice(0, 4),
+                color: sanitizeHexColor(item.color),
+                label: item.label.trim()
+            }))
+                .filter((item) => item.letter.length > 0)
+            : cloneColorMap(DEFAULT_COLOR_MAP);
+        this.settings = {
+            defaultFolder: typeof (saved === null || saved === void 0 ? void 0 : saved.defaultFolder) === 'string' ? saved.defaultFolder : DEFAULT_SETTINGS.defaultFolder,
+            openAfterImport: typeof (saved === null || saved === void 0 ? void 0 : saved.openAfterImport) === 'boolean' ? saved.openAfterImport : DEFAULT_SETTINGS.openAfterImport,
+            splitClippingsByBook: typeof (saved === null || saved === void 0 ? void 0 : saved.splitClippingsByBook) === 'boolean'
+                ? saved.splitClippingsByBook
+                : DEFAULT_SETTINGS.splitClippingsByBook,
+            includeFrontmatter: typeof (saved === null || saved === void 0 ? void 0 : saved.includeFrontmatter) === 'boolean' ? saved.includeFrontmatter : DEFAULT_SETTINGS.includeFrontmatter,
+            defaultTags: typeof (saved === null || saved === void 0 ? void 0 : saved.defaultTags) === 'string' ? saved.defaultTags : DEFAULT_SETTINGS.defaultTags,
+            notesHeading: typeof (saved === null || saved === void 0 ? void 0 : saved.notesHeading) === 'string' ? saved.notesHeading : DEFAULT_SETTINGS.notesHeading,
+            reviewHeading: typeof (saved === null || saved === void 0 ? void 0 : saved.reviewHeading) === 'string' ? saved.reviewHeading : DEFAULT_SETTINGS.reviewHeading,
+            calloutType: typeof (saved === null || saved === void 0 ? void 0 : saved.calloutType) === 'string'
+                ? sanitizeCalloutType(saved.calloutType)
+                : DEFAULT_SETTINGS.calloutType,
+            calloutFold: VALID_CALLOUT_FOLDS.includes(saved === null || saved === void 0 ? void 0 : saved.calloutFold) ? saved.calloutFold : DEFAULT_SETTINGS.calloutFold,
+            labelStyle: VALID_LABEL_STYLES.includes(saved === null || saved === void 0 ? void 0 : saved.labelStyle) ? saved.labelStyle : DEFAULT_SETTINGS.labelStyle,
+            noteStyle: VALID_NOTE_STYLES.includes(saved === null || saved === void 0 ? void 0 : saved.noteStyle) ? saved.noteStyle : DEFAULT_SETTINGS.noteStyle,
+            highlightIcon: typeof (saved === null || saved === void 0 ? void 0 : saved.highlightIcon) === 'string' ? saved.highlightIcon : DEFAULT_SETTINGS.highlightIcon,
+            noteIcon: typeof (saved === null || saved === void 0 ? void 0 : saved.noteIcon) === 'string' ? saved.noteIcon : DEFAULT_SETTINGS.noteIcon,
+            colorMap: validColorMap.length > 0 ? validColorMap : cloneColorMap(DEFAULT_COLOR_MAP)
+        };
+    }
+    async saveSettings() {
+        await this.saveData(this.settings);
+    }
+    async ensureFolderExists(folderPath) {
+        const normalized = (0, obsidian_1.normalizePath)(folderPath.replace(/^\/+|\/+$/g, ''));
+        if (!normalized || normalized === '.')
+            return;
+        const segments = normalized.split('/');
+        let current = '';
+        for (const segment of segments) {
+            current = current ? `${current}/${segment}` : segment;
+            if (!this.app.vault.getAbstractFileByPath(current)) {
+                await this.app.vault.createFolder(current);
+            }
+        }
+    }
+    openFilePicker() {
+        new TransformationModal(this.app, async (files) => {
+            let createdNoteCount = 0;
+            let totalHighlights = 0;
+            let lastCreatedFile = null;
+            const folderPath = this.settings.defaultFolder.trim().replace(/^\/+|\/+$/g, '');
+            if (folderPath) {
+                await this.ensureFolderExists(folderPath);
+            }
+            for (const file of files) {
+                try {
+                    const docs = this.parseReadingDocuments(file.content, file.name);
+                    const nonEmptyDocs = docs.filter((d) => d.highlights.length > 0);
+                    if (nonEmptyDocs.length === 0) {
+                        new obsidian_1.Notice(`⚠️ No highlights found in "${file.name}".`);
+                        continue;
+                    }
+                    for (const parsed of nonEmptyDocs) {
+                        const markdown = this.renderMarkdown(parsed);
+                        const baseName = sanitizeFileName(parsed.bookTitle || file.name);
+                        let finalFileName = `${baseName}.md`;
+                        let finalPath = folderPath
+                            ? (0, obsidian_1.normalizePath)(`${folderPath}/${finalFileName}`)
+                            : (0, obsidian_1.normalizePath)(finalFileName);
+                        let count = 1;
+                        while (this.app.vault.getAbstractFileByPath(finalPath)) {
+                            finalFileName = `${baseName} (${count}).md`;
+                            finalPath = folderPath
+                                ? (0, obsidian_1.normalizePath)(`${folderPath}/${finalFileName}`)
+                                : (0, obsidian_1.normalizePath)(finalFileName);
+                            count++;
+                        }
+                        const created = await this.app.vault.create(finalPath, markdown);
+                        lastCreatedFile = created;
+                        createdNoteCount++;
+                        totalHighlights += parsed.highlights.length;
+                    }
+                }
+                catch (e) {
+                    new obsidian_1.Notice(`⚠️ Failed to import "${file.name}". Check developer console for details.`);
+                    console.error('[Kindle Transformation]', e);
+                }
+            }
+            if (createdNoteCount > 0) {
+                if (createdNoteCount === 1 && lastCreatedFile) {
+                    new obsidian_1.Notice(`✨ Imported ${totalHighlights} highlights to: ${lastCreatedFile.path}`);
+                }
+                else {
+                    new obsidian_1.Notice(`✨ Imported ${totalHighlights} highlights into ${createdNoteCount} notes.`);
+                }
+                if (this.settings.openAfterImport && lastCreatedFile) {
+                    await this.app.workspace.getLeaf(false).openFile(lastCreatedFile);
+                }
+            }
+        }).open();
+    }
+    parseReadingDocuments(content, fileName) {
+        const trimmed = content.trim();
+        const lowerName = fileName.toLowerCase();
+        if (lowerName.endsWith('.annotation') ||
+            lowerName.endsWith('.json') ||
+            (trimmed.startsWith('{') && trimmed.includes('"AnnotationSet"'))) {
+            return [this.parseThoriumAnnotationJson(content, fileName)];
+        }
+        if (lowerName.endsWith('.html') || lowerName.endsWith('.htm') || /^<!doctype html|<html\b/i.test(trimmed)) {
+            return [this.parseKindleHTML(content, fileName)];
+        }
+        if (trimmed.includes('==========')) {
+            return this.parseKindleClippings(content, fileName, this.settings.splitClippingsByBook);
+        }
+        if (trimmed.includes('-------------------') &&
+            (/【(?:笔记|Note|标注|Highlight)】/i.test(trimmed) || /\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(trimmed))) {
+            return [this.parseBooxTxt(content, fileName)];
+        }
+        if (lowerName.endsWith('.md') || /^#{1,6}\s+|^>\s+/m.test(trimmed)) {
+            return [this.parseMarkdownHighlights(content, fileName)];
+        }
+        return [this.parseGenericPlainText(content, fileName)];
+    }
+    parseReadingFile(content, fileName) {
+        const docs = this.parseReadingDocuments(content, fileName);
+        return (docs[0] || {
+            source: 'Unknown',
+            bookTitle: sanitizeFileName(fileName),
+            author: '',
+            highlights: []
+        });
+    }
+    parseThoriumAnnotationJson(jsonText, fileName) {
+        var _a, _b, _c, _d, _e, _f;
+        const data = JSON.parse(jsonText);
+        const about = (data === null || data === void 0 ? void 0 : data.about) || {};
+        const rawTitle = (typeof about['dc:title'] === 'string' && about['dc:title']) ||
+            (typeof (data === null || data === void 0 ? void 0 : data.title) === 'string' && data.title) ||
+            sanitizeFileName(fileName);
+        let author = '';
+        if (Array.isArray(about['dc:creator'])) {
+            author = about['dc:creator'].filter((v) => typeof v === 'string').join(', ');
+        }
+        else if (typeof about['dc:creator'] === 'string') {
+            author = about['dc:creator'];
+        }
+        const items = Array.isArray(data === null || data === void 0 ? void 0 : data.items) ? data.items : [];
+        const highlights = [];
+        for (const item of items) {
+            if (!item || typeof item !== 'object')
+                continue;
+            if (item.motivation === 'bookmarking')
+                continue;
+            let highlightText = '';
+            const selectors = Array.isArray((_a = item === null || item === void 0 ? void 0 : item.target) === null || _a === void 0 ? void 0 : _a.selector)
+                ? item.target.selector
+                : ((_b = item === null || item === void 0 ? void 0 : item.target) === null || _b === void 0 ? void 0 : _b.selector)
+                    ? [item.target.selector]
+                    : [];
+            for (const sel of selectors) {
+                if (sel && sel.type === 'TextQuoteSelector' && typeof sel.exact === 'string') {
+                    highlightText = sel.exact.trim();
+                    break;
+                }
+            }
+            let noteText = '';
+            if (typeof ((_c = item === null || item === void 0 ? void 0 : item.body) === null || _c === void 0 ? void 0 : _c.value) === 'string') {
+                noteText = item.body.value.trim();
+            }
+            else if (Array.isArray(item === null || item === void 0 ? void 0 : item.body)) {
+                noteText = item.body
+                    .map((b) => (typeof (b === null || b === void 0 ? void 0 : b.value) === 'string' ? b.value.trim() : ''))
+                    .filter(Boolean)
+                    .join('\n');
+            }
+            // If Thorium annotation has a tag and user didn't already put a prefix in noteText, preserve it cleanly
+            if (!noteText && typeof ((_d = item === null || item === void 0 ? void 0 : item.body) === null || _d === void 0 ? void 0 : _d.tag) === 'string' && item.body.tag.trim()) {
+                noteText = item.body.tag.trim();
+            }
+            let chapter = '';
+            const headings = (_f = (_e = item === null || item === void 0 ? void 0 : item.target) === null || _e === void 0 ? void 0 : _e.meta) === null || _f === void 0 ? void 0 : _f.headings;
+            if (Array.isArray(headings) && headings.length > 0) {
+                const first = headings[0];
+                chapter = typeof first === 'string' ? first.trim() : typeof (first === null || first === void 0 ? void 0 : first.txt) === 'string' ? first.txt.trim() : '';
+            }
+            else if (typeof headings === 'string') {
+                chapter = headings.trim();
+            }
+            if (highlightText) {
+                highlights.push({
+                    chapter,
+                    text: highlightText,
+                    note: noteText
+                });
+            }
+            else if (noteText) {
+                highlights.push({
+                    chapter,
+                    text: noteText,
+                    note: ''
+                });
+            }
+        }
+        return {
+            source: 'Thorium Reader',
+            bookTitle: rawTitle.trim() || sanitizeFileName(fileName),
+            author: author.trim(),
+            highlights
+        };
+    }
+    parseKindleHTML(htmlString, fileName) {
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t;
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(htmlString, 'text/html');
+        const highlights = [];
+        const isLegacyFormat = doc.querySelector('.bodyContainer') !== null;
+        if (isLegacyFormat) {
+            const bookTitle = ((_b = (_a = doc.querySelector('.bookTitle')) === null || _a === void 0 ? void 0 : _a.textContent) === null || _b === void 0 ? void 0 : _b.trim()) || sanitizeFileName(fileName);
+            const author = ((_d = (_c = doc.querySelector('.authors')) === null || _c === void 0 ? void 0 : _c.textContent) === null || _d === void 0 ? void 0 : _d.trim()) || '';
+            const elements = Array.from(doc.querySelectorAll('.sectionHeading, .noteHeading, .noteText'));
+            let currentChapter = '';
+            for (let i = 0; i < elements.length; i++) {
+                const el = elements[i];
+                if (el.classList.contains('sectionHeading')) {
+                    currentChapter = ((_e = el.textContent) === null || _e === void 0 ? void 0 : _e.trim()) || 'Untitled Section';
+                }
+                else if (el.classList.contains('noteHeading')) {
+                    const headingText = ((_f = el.textContent) === null || _f === void 0 ? void 0 : _f.trim()) || '';
+                    const hasHighlightSpan = el.querySelector('span[class*="highlight_"]') !== null;
+                    const isHighlight = hasHighlightSpan || containsAnyKeyword(headingText, HIGHLIGHT_KEYWORDS);
+                    const isStandaloneNote = !isHighlight && containsAnyKeyword(headingText, NOTE_KEYWORDS);
+                    if (isHighlight) {
+                        const textEl = elements[i + 1];
+                        const highlightText = (textEl === null || textEl === void 0 ? void 0 : textEl.classList.contains('noteText')) ? ((_g = textEl.textContent) === null || _g === void 0 ? void 0 : _g.trim()) || '' : '';
+                        if (!highlightText)
+                            continue;
+                        let rawNote = '';
+                        const nextHeading = elements[i + 2];
+                        if (nextHeading &&
+                            nextHeading.classList.contains('noteHeading') &&
+                            containsAnyKeyword(nextHeading.textContent || '', NOTE_KEYWORDS) &&
+                            !nextHeading.querySelector('span[class*="highlight_"]')) {
+                            const noteTextEl = elements[i + 3];
+                            if (noteTextEl === null || noteTextEl === void 0 ? void 0 : noteTextEl.classList.contains('noteText')) {
+                                rawNote = ((_h = noteTextEl.textContent) === null || _h === void 0 ? void 0 : _h.trim()) || '';
+                                i += 2;
+                            }
+                        }
+                        highlights.push({
+                            chapter: currentChapter,
+                            text: highlightText,
+                            note: rawNote
+                        });
+                        i++;
+                    }
+                    else if (isStandaloneNote) {
+                        const noteTextEl = elements[i + 1];
+                        const noteText = (noteTextEl === null || noteTextEl === void 0 ? void 0 : noteTextEl.classList.contains('noteText')) ? ((_j = noteTextEl.textContent) === null || _j === void 0 ? void 0 : _j.trim()) || '' : '';
+                        if (noteText) {
+                            highlights.push({
+                                chapter: currentChapter,
+                                text: noteText,
+                                note: ''
+                            });
+                            i++;
+                        }
+                    }
+                }
+            }
+            return {
+                source: 'Kindle HTML',
+                bookTitle,
+                author,
+                highlights
+            };
+        }
+        // Newer Kindle app HTML export format
+        const newFormatBlocks = Array.from(doc.querySelectorAll('div[style*="font-size:14pt"], div[style*="padding-top:0.5em"]'));
+        if (newFormatBlocks.length > 0) {
+            const titleEl = doc.querySelector('div[style*="font-size:20pt"], div[style*="font-size:18pt"], h1');
+            const bookTitle = ((_k = titleEl === null || titleEl === void 0 ? void 0 : titleEl.textContent) === null || _k === void 0 ? void 0 : _k.trim()) || sanitizeFileName(fileName);
+            const authorEl = doc.querySelector('div[style*="font-size:16pt"], h2');
+            const author = ((_l = authorEl === null || authorEl === void 0 ? void 0 : authorEl.textContent) === null || _l === void 0 ? void 0 : _l.trim()) || '';
+            let currentChapter = '';
+            newFormatBlocks.forEach((block) => {
+                var _a, _b, _c;
+                const blockStyle = block.getAttribute('style') || '';
+                if (blockStyle.includes('font-size:14pt')) {
+                    currentChapter = ((_a = block.textContent) === null || _a === void 0 ? void 0 : _a.trim()) || 'Untitled Section';
+                }
+                else if (blockStyle.includes('padding-top:0.5em')) {
+                    const highlightEl = block.querySelector('div[style*="font-size:12pt"]');
+                    const noteEl = block.querySelector('div[style*="font-size:11pt"]');
+                    const highlightText = ((_b = highlightEl === null || highlightEl === void 0 ? void 0 : highlightEl.textContent) === null || _b === void 0 ? void 0 : _b.trim()) || '';
+                    if (highlightText) {
+                        highlights.push({
+                            chapter: currentChapter,
+                            text: highlightText,
+                            note: ((_c = noteEl === null || noteEl === void 0 ? void 0 : noteEl.textContent) === null || _c === void 0 ? void 0 : _c.trim()) || ''
+                        });
+                    }
+                }
+            });
+            return {
+                source: 'Kindle HTML',
+                bookTitle,
+                author,
+                highlights
+            };
+        }
+        // Fallback for Thorium Reader HTML / generic reading HTML exports (blockquote-based)
+        const bookTitle = ((_o = (_m = doc.querySelector('h1')) === null || _m === void 0 ? void 0 : _m.textContent) === null || _o === void 0 ? void 0 : _o.trim()) ||
+            ((_q = (_p = doc.querySelector('title')) === null || _p === void 0 ? void 0 : _p.textContent) === null || _q === void 0 ? void 0 : _q.trim()) ||
+            sanitizeFileName(fileName);
+        let currentChapter = '';
+        const nodes = Array.from(doc.querySelectorAll('h2, h3, blockquote'));
+        for (const node of nodes) {
+            const tag = node.tagName.toLowerCase();
+            if (tag === 'h2' || tag === 'h3') {
+                currentChapter = ((_r = node.textContent) === null || _r === void 0 ? void 0 : _r.trim()) || '';
+            }
+            else if (tag === 'blockquote') {
+                const quoteText = ((_s = node.textContent) === null || _s === void 0 ? void 0 : _s.trim()) || '';
+                if (!quoteText)
+                    continue;
+                let noteText = '';
+                const nextSibling = node.nextElementSibling;
+                if (nextSibling && (nextSibling.tagName.toLowerCase() === 'p' || nextSibling.tagName.toLowerCase() === 'div')) {
+                    const candidate = ((_t = nextSibling.textContent) === null || _t === void 0 ? void 0 : _t.trim()) || '';
+                    if (candidate && candidate.length < 2000) {
+                        noteText = candidate.replace(/^(?:Note|Comment|笔记|批注)[:：]\s*/i, '').trim();
+                    }
+                }
+                highlights.push({
+                    chapter: currentChapter,
+                    text: quoteText,
+                    note: noteText
+                });
+            }
+        }
+        return {
+            source: 'Thorium / HTML Export',
+            bookTitle,
+            author: '',
+            highlights
+        };
+    }
+    parseKindleClippings(text, fileName, splitByBook) {
+        const rawEntries = text.split(/={5,}/g);
+        const buckets = new Map();
+        for (const raw of rawEntries) {
+            const lines = raw
+                .replace(/\uFEFF/g, '')
+                .replace(/\r\n/g, '\n')
+                .split('\n')
+                .map((l) => l.trim())
+                .filter((l) => l.length > 0);
+            if (lines.length < 3)
+                continue;
+            const headerLine = lines[0];
+            const metaLine = lines[1];
+            const bodyText = lines.slice(2).join('\n').trim();
+            if (!bodyText)
+                continue;
+            // Skip bookmarks without meaningful content
+            if (containsAnyKeyword(metaLine, BOOKMARK_KEYWORDS) && !containsAnyKeyword(metaLine, HIGHLIGHT_KEYWORDS)) {
+                continue;
+            }
+            let bookName = headerLine;
+            let bookAuthor = '';
+            const authorMatch = headerLine.match(/^(.*)\(([^()]+)\)\s*$/);
+            if (authorMatch) {
+                bookName = authorMatch[1].trim();
+                bookAuthor = authorMatch[2].trim();
+            }
+            if (!buckets.has(bookName)) {
+                buckets.set(bookName, { title: bookName, author: bookAuthor, items: [] });
+            }
+            const bucket = buckets.get(bookName);
+            if (!bucket.author && bookAuthor) {
+                bucket.author = bookAuthor;
+            }
+            const loc = extractLocationRange(metaLine);
+            const isNote = containsAnyKeyword(metaLine, NOTE_KEYWORDS) && !containsAnyKeyword(metaLine, HIGHLIGHT_KEYWORDS);
+            if (isNote) {
+                // Find matching highlight in this book: prefer overlapping/adjacent location, fallback to latest highlight without note
+                let matchedIndex = -1;
+                for (let idx = bucket.items.length - 1; idx >= 0; idx--) {
+                    const candidate = bucket.items[idx];
+                    if (loc && candidate.loc) {
+                        const withinRange = loc.start >= candidate.loc.start - 5 && loc.start <= candidate.loc.end + 5;
+                        if (withinRange) {
+                            matchedIndex = idx;
+                            break;
+                        }
+                    }
+                    else if (!candidate.note) {
+                        matchedIndex = idx;
+                        break;
+                    }
+                }
+                if (matchedIndex === -1 && bucket.items.length > 0 && !bucket.items[bucket.items.length - 1].note) {
+                    matchedIndex = bucket.items.length - 1;
+                }
+                if (matchedIndex !== -1) {
+                    const target = bucket.items[matchedIndex];
+                    target.note = target.note ? `${target.note}\n${bodyText}` : bodyText;
+                }
+                else {
+                    // Standalone note with no preceding highlight
+                    bucket.items.push({
+                        chapter: bookName,
+                        text: bodyText,
+                        note: '',
+                        loc
+                    });
+                }
+            }
+            else {
+                // Auto-deduplicate overlapping re-highlights (Kindle saves partial drag adjustments in My Clippings.txt)
+                const prev = bucket.items[bucket.items.length - 1];
+                if (prev) {
+                    const sameOrCloseLoc = !loc || !prev.loc || (loc.start <= prev.loc.end + 3 && loc.end >= prev.loc.start - 3);
+                    if (sameOrCloseLoc && (bodyText.includes(prev.text) || prev.text.includes(bodyText))) {
+                        if (bodyText.length >= prev.text.length) {
+                            prev.text = bodyText;
+                            prev.loc = loc || prev.loc;
+                        }
+                        continue;
+                    }
+                }
+                bucket.items.push({
+                    chapter: bookName,
+                    text: bodyText,
+                    note: '',
+                    loc
+                });
+            }
+        }
+        const allBooks = Array.from(buckets.values()).filter((b) => b.items.length > 0);
+        if (allBooks.length === 0) {
+            return [
+                {
+                    source: 'Kindle Clippings (.txt)',
+                    bookTitle: sanitizeFileName(fileName),
+                    author: '',
+                    highlights: []
+                }
+            ];
+        }
+        if (splitByBook || allBooks.length === 1) {
+            return allBooks.map((book) => ({
+                source: 'Kindle Clippings (.txt)',
+                bookTitle: book.title,
+                author: book.author,
+                highlights: book.items.map((item) => ({
+                    chapter: 'Highlights',
+                    text: item.text,
+                    note: item.note
+                }))
+            }));
+        }
+        // Combined mode: each book becomes a clean chapter/callout section
+        const combinedHighlights = [];
+        for (const book of allBooks) {
+            for (const item of book.items) {
+                combinedHighlights.push({
+                    chapter: book.title,
+                    text: item.text,
+                    note: item.note
+                });
+            }
+        }
+        return [
+            {
+                source: 'Kindle Clippings (.txt)',
+                bookTitle: sanitizeFileName(fileName),
+                author: '',
+                highlights: combinedHighlights
+            }
+        ];
+    }
+    parseBooxTxt(text, fileName) {
+        var _a;
+        const cleaned = text.replace(/\uFEFF/g, '').replace(/\r\n/g, '\n');
+        const firstLine = ((_a = cleaned.split('\n')[0]) === null || _a === void 0 ? void 0 : _a.trim()) || '';
+        let bookTitle = sanitizeFileName(fileName);
+        let author = '';
+        const titleMatch = firstLine.match(/<<(.+?)>>|《(.+?)》/);
+        if (titleMatch) {
+            bookTitle = (titleMatch[1] || titleMatch[2] || bookTitle).trim();
+        }
+        const blocks = cleaned.split(/-{5,}/g);
+        const highlights = [];
+        let currentChapter = '';
+        for (const block of blocks) {
+            const lines = block
+                .split('\n')
+                .map((l) => l.trim())
+                .filter((l) => l.length > 0);
+            if (lines.length === 0)
+                continue;
+            const filtered = lines.filter((l) => !/^读书笔记|^Reading Notes/i.test(l) &&
+                !/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(l) &&
+                !/^(Page|页码|页)\s*\d+/i.test(l));
+            if (filtered.length === 0)
+                continue;
+            const highlightParts = [];
+            const noteParts = [];
+            let inNote = false;
+            for (const line of filtered) {
+                if (/^(?:作者|Author)[:：]\s*/i.test(line)) {
+                    author = line.replace(/^(?:作者|Author)[:：]\s*/i, '').trim();
+                    continue;
+                }
+                if (/^【(?:笔记|Note)】/i.test(line)) {
+                    inNote = true;
+                    const rest = line.replace(/^【(?:笔记|Note)】\s*/i, '').trim();
+                    if (rest)
+                        noteParts.push(rest);
+                    continue;
+                }
+                if (/^【(?:标注|Highlight)】/i.test(line)) {
+                    inNote = false;
+                    const rest = line.replace(/^【(?:标注|Highlight)】\s*/i, '').trim();
+                    if (rest)
+                        highlightParts.push(rest);
+                    continue;
+                }
+                if (/^Chapter\s+|^第.{1,8}[章节回部]/i.test(line) && highlightParts.length === 0) {
+                    currentChapter = line;
+                    continue;
+                }
+                if (inNote) {
+                    noteParts.push(line);
+                }
+                else {
+                    highlightParts.push(line);
+                }
+            }
+            const highlightText = highlightParts.join('\n').trim();
+            if (highlightText) {
+                highlights.push({
+                    chapter: currentChapter,
+                    text: highlightText,
+                    note: noteParts.join('\n').trim()
+                });
+            }
+        }
+        return {
+            source: 'Onyx Boox',
+            bookTitle,
+            author,
+            highlights
+        };
+    }
+    parseMarkdownHighlights(text, fileName) {
+        const lines = text.replace(/\uFEFF/g, '').replace(/\r\n/g, '\n').split('\n');
+        const highlights = [];
+        let bookTitle = '';
+        let author = '';
+        let currentChapter = '';
+        let pendingQuote = [];
+        let inFrontmatter = false;
+        let lastHighlightAcceptsNote = false;
+        const flushQuote = () => {
+            if (pendingQuote.length > 0) {
+                const combined = pendingQuote.join('\n').trim();
+                if (combined) {
+                    highlights.push({
+                        chapter: currentChapter,
+                        text: combined,
+                        note: ''
+                    });
+                    lastHighlightAcceptsNote = true;
+                }
+                pendingQuote = [];
+            }
+        };
+        for (let i = 0; i < lines.length; i++) {
+            const rawLine = lines[i];
+            const trimmed = rawLine.trim();
+            if (i === 0 && trimmed === '---') {
+                inFrontmatter = true;
+                continue;
+            }
+            if (inFrontmatter) {
+                if (trimmed === '---') {
+                    inFrontmatter = false;
+                    continue;
+                }
+                const titleFm = trimmed.match(/^title\s*:\s*["']?(.+?)["']?$/i);
+                if (titleFm)
+                    bookTitle = titleFm[1].trim();
+                const authorFm = trimmed.match(/^author\s*:\s*["']?(.+?)["']?$/i);
+                if (authorFm)
+                    author = authorFm[1].trim();
+                continue;
+            }
+            if (!trimmed) {
+                if (pendingQuote.length > 0) {
+                    flushQuote();
+                }
+                else if (highlights.length > 0 && highlights[highlights.length - 1].note) {
+                    lastHighlightAcceptsNote = false;
+                }
+                continue;
+            }
+            const h1Match = trimmed.match(/^#\s+(.+)$/);
+            if (h1Match && !bookTitle) {
+                flushQuote();
+                bookTitle = h1Match[1].trim();
+                lastHighlightAcceptsNote = false;
+                continue;
+            }
+            const headingMatch = trimmed.match(/^#{2,6}\s+(.+)$/);
+            if (headingMatch) {
+                flushQuote();
+                currentChapter = headingMatch[1].trim();
+                lastHighlightAcceptsNote = false;
+                continue;
+            }
+            const authorLine = trimmed.match(/^(?:\*\*)?(?:Author|By|作者)(?:\*\*)?[:：]\s*(.+)$/i);
+            if (authorLine && !author && highlights.length === 0) {
+                author = authorLine[1].replace(/^\*\*|\*\*$/g, '').trim();
+                continue;
+            }
+            if (trimmed.startsWith('>')) {
+                const quoteContent = trimmed.replace(/^>+\s*/, '').trim();
+                if (/^\[![^\]]+\]/.test(quoteContent))
+                    continue;
+                if (quoteContent) {
+                    pendingQuote.push(quoteContent);
+                }
+                continue;
+            }
+            flushQuote();
+            const noteLine = trimmed.match(/^(?:[-*]\s+)?(?:\*\*)?(?:Note|Notes|Comment|笔记|批注)(?:\*\*)?[:：]\s*(.+)$/i);
+            if (noteLine && highlights.length > 0 && lastHighlightAcceptsNote) {
+                const prev = highlights[highlights.length - 1];
+                prev.note = prev.note ? `${prev.note}\n${noteLine[1].trim()}` : noteLine[1].trim();
+                continue;
+            }
+            const bulletMatch = trimmed.match(/^[-*+]\s+(.+)$/);
+            if (bulletMatch) {
+                const itemText = bulletMatch[1].trim();
+                if (itemText) {
+                    highlights.push({
+                        chapter: currentChapter,
+                        text: itemText,
+                        note: ''
+                    });
+                    lastHighlightAcceptsNote = true;
+                }
+                continue;
+            }
+            if (highlights.length > 0 && lastHighlightAcceptsNote && !/^[-*_]{3,}$/.test(trimmed)) {
+                const prev = highlights[highlights.length - 1];
+                prev.note = prev.note ? `${prev.note}\n${trimmed}` : trimmed;
+            }
+        }
+        flushQuote();
+        return {
+            source: 'Readest / Markdown',
+            bookTitle: bookTitle || sanitizeFileName(fileName),
+            author,
+            highlights
+        };
+    }
+    parseGenericPlainText(text, fileName) {
+        const { styleMap, sortedKeys } = this.buildStyleMap();
+        const blocks = text
+            .replace(/\uFEFF/g, '')
+            .replace(/\r\n/g, '\n')
+            .split(/\n{2,}/)
+            .map((p) => p.trim())
+            .filter((p) => p.length > 0);
+        const highlights = [];
+        for (const block of blocks) {
+            const lines = block
+                .split('\n')
+                .map((l) => l.trim())
+                .filter((l) => l.length > 0);
+            if (lines.length === 0)
+                continue;
+            // If a paragraph block itself starts with Note:/笔记: or a configured shorthand prefix right after a highlight, attach as note
+            if (lines.length === 1 && highlights.length > 0 && !highlights[highlights.length - 1].note) {
+                const explicitNote = lines[0].match(/^(?:Note|Notes|Comment|笔记|批注)[:：]\s*(.+)$/i);
+                if (explicitNote) {
+                    highlights[highlights.length - 1].note = explicitNote[1].trim();
+                    continue;
+                }
+                if (this.hasExplicitPrefix(lines[0], styleMap, sortedKeys)) {
+                    highlights[highlights.length - 1].note = lines[0];
+                    continue;
+                }
+            }
+            // If a multi-line block has a trailing shorthand/note line, split highlight + note
+            if (lines.length >= 2) {
+                const lastLine = lines[lines.length - 1];
+                const explicitNote = lastLine.match(/^(?:Note|Notes|Comment|笔记|批注)[:：]\s*(.+)$/i);
+                if (explicitNote) {
+                    highlights.push({
+                        chapter: '',
+                        text: lines.slice(0, -1).join('\n'),
+                        note: explicitNote[1].trim()
+                    });
+                    continue;
+                }
+                if (this.hasExplicitPrefix(lastLine, styleMap, sortedKeys)) {
+                    highlights.push({
+                        chapter: '',
+                        text: lines.slice(0, -1).join('\n'),
+                        note: lastLine
+                    });
+                    continue;
+                }
+            }
+            highlights.push({
+                chapter: '',
+                text: lines.join('\n'),
+                note: ''
+            });
+        }
+        return {
+            source: 'Plain Text (.txt)',
+            bookTitle: sanitizeFileName(fileName),
+            author: '',
+            highlights
+        };
+    }
+    buildStyleMap() {
+        const styleMap = {};
+        this.settings.colorMap.forEach((item) => {
+            const key = item.letter.trim().toUpperCase();
+            if (key) {
+                styleMap[key] = {
+                    color: sanitizeHexColor(item.color),
+                    label: item.label.trim() || key
+                };
+            }
+        });
+        const sortedKeys = Object.keys(styleMap).sort((a, b) => b.length - a.length);
+        const fallbackStyle = styleMap['H'] || { color: '#d38400', label: 'Highlight' };
+        return { styleMap, sortedKeys, fallbackStyle };
+    }
+    hasExplicitPrefix(rawNote, styleMap, sortedKeys) {
+        const cleaned = rawNote.trim();
+        if (!cleaned)
+            return false;
+        const upper = cleaned.toUpperCase();
+        for (const key of sortedKeys) {
+            if (!upper.startsWith(key))
+                continue;
+            const nextChar = cleaned.charAt(key.length);
+            if (cleaned.length === key.length ||
+                nextChar === ':' ||
+                nextChar === '：' ||
+                nextChar === ' ' ||
+                nextChar === '-') {
+                return Boolean(styleMap[key]);
+            }
+        }
+        return false;
+    }
+    parseNotePrefix(rawNote, styleMap, sortedKeys) {
+        const cleaned = rawNote.trim();
+        if (!cleaned)
+            return { letter: 'H', noteContent: '' };
+        const upper = cleaned.toUpperCase();
+        for (const key of sortedKeys) {
+            if (!upper.startsWith(key))
+                continue;
+            const nextChar = cleaned.charAt(key.length);
+            if (cleaned.length === key.length ||
+                nextChar === ':' ||
+                nextChar === '：' ||
+                nextChar === ' ' ||
+                nextChar === '-') {
+                let content = cleaned.substring(key.length).trim();
+                if (content.startsWith(':') || content.startsWith('：') || content.startsWith('-')) {
+                    content = content.substring(1).trim();
+                }
+                return { letter: key, noteContent: content };
+            }
+        }
+        return { letter: 'H', noteContent: cleaned };
+    }
+    formatSingleHighlight(highlightText, rawNote) {
+        const { styleMap, sortedKeys, fallbackStyle } = this.buildStyleMap();
+        const { letter, noteContent } = this.parseNotePrefix(rawNote, styleMap, sortedKeys);
+        const style = styleMap[letter] || fallbackStyle;
+        const highlightIcon = this.settings.highlightIcon.trim();
+        const noteIcon = this.settings.noteIcon.trim();
+        const prefix = highlightIcon ? `${highlightIcon} ` : '';
+        const formattedHighlight = formatBlockquoteText(highlightText);
+        let labelBadge = '';
+        switch (this.settings.labelStyle) {
+            case 'colored-html':
+                labelBadge = `<span style="color: ${sanitizeHexColor(style.color)}">(${escapeHtml(style.label)})</span>`;
+                break;
+            case 'bold-markdown':
+                labelBadge = `**(${style.label})**`;
+                break;
+            case 'tag': {
+                const tag = sanitizeTag(style.label);
+                labelBadge = tag ? `#${tag}` : `(${style.label})`;
+                break;
+            }
+            case 'plain':
+            default:
+                labelBadge = `(${style.label})`;
+                break;
+        }
+        let entry = `> - ${prefix}${labelBadge} ${formattedHighlight}\n`;
+        if (noteContent) {
+            entry += formatNoteLines(noteContent, noteIcon, this.settings.noteStyle);
+        }
+        return entry;
+    }
+    renderMarkdown(doc) {
+        const parts = [];
+        if (this.settings.includeFrontmatter) {
+            const fmLines = ['---', `title: ${yamlQuote(doc.bookTitle)}`];
+            if (doc.author) {
+                fmLines.push(`author: ${yamlQuote(doc.author)}`);
+            }
+            fmLines.push(`source: ${yamlQuote(doc.source)}`);
+            fmLines.push(`imported: ${getTodayDateString()}`);
+            fmLines.push(`highlights: ${doc.highlights.length}`);
+            const tags = this.settings.defaultTags
+                .split(',')
+                .map((t) => sanitizeTag(t))
+                .filter((t) => t.length > 0);
+            if (tags.length > 0) {
+                fmLines.push('tags:');
+                tags.forEach((t) => fmLines.push(`  - ${t}`));
+            }
+            fmLines.push('---', '');
+            parts.push(fmLines.join('\n'));
+        }
+        const notesHeading = this.settings.notesHeading.trim();
+        if (notesHeading) {
+            parts.push(`## ${notesHeading}\n`);
+        }
+        const calloutType = sanitizeCalloutType(this.settings.calloutType);
+        const foldMarker = this.settings.calloutFold === 'open' ? '+' : this.settings.calloutFold === 'closed' ? '-' : '';
+        const chapterGroups = [];
+        for (const item of doc.highlights) {
+            const chapterName = item.chapter.trim();
+            const lastGroup = chapterGroups[chapterGroups.length - 1];
+            if (lastGroup && lastGroup.chapter === chapterName) {
+                lastGroup.items.push(item);
+            }
+            else {
+                chapterGroups.push({ chapter: chapterName, items: [item] });
+            }
+        }
+        for (const group of chapterGroups) {
+            if (group.items.length === 0)
+                continue;
+            const title = group.chapter || 'Highlights';
+            let section = '';
+            if (group.chapter) {
+                section += `\n### ${title}\n`;
+            }
+            else {
+                section += '\n';
+            }
+            section += `> [!${calloutType}]${foldMarker} ${title}\n`;
+            for (const item of group.items) {
+                section += this.formatSingleHighlight(item.text, item.note);
+            }
+            parts.push(section);
+        }
+        const reviewHeading = this.settings.reviewHeading.trim();
+        if (reviewHeading) {
+            parts.push(`\n## ${reviewHeading}\n`);
+        }
+        return parts.join('');
+    }
+}
+exports.default = KindleTransformationPlugin;
+class TransformationModal extends obsidian_1.Modal {
+    constructor(app, callback) {
+        super(app);
+        this.selectedFiles = [];
+        this.callback = callback;
+    }
+    onOpen() {
+        const { contentEl } = this;
+        contentEl.empty();
+        const container = contentEl.createDiv({ cls: 'kt-modal-container' });
+        container.createEl('h2', { text: 'Kindle Transformation', cls: 'kt-modal-title' });
+        container.createEl('p', {
+            text: 'Supports Kindle (.html / My Clippings.txt), Readest (.md), Thorium Reader (.annotation / .html), Onyx Boox & plain .txt.',
+            cls: 'kt-modal-subtitle'
+        });
+        const uploadBox = container.createEl('label', { cls: 'kt-upload-box' });
+        const icon = uploadBox.createSpan({ text: '📖', cls: 'kt-upload-icon' });
+        const labelText = uploadBox.createSpan({
+            text: 'Drop reading export file(s) here or click to browse',
+            cls: 'kt-upload-label'
+        });
+        const input = uploadBox.createEl('input', {
+            type: 'file',
+            cls: 'kt-file-input',
+            attr: { accept: '.html,.htm,.txt,.md,.annotation,.json', multiple: 'multiple' }
+        });
+        const handleFiles = (fileList) => {
+            const accepted = Array.from(fileList).filter((f) => /\.(html?|txt|md|annotation|json)$/i.test(f.name));
+            if (accepted.length === 0) {
+                new obsidian_1.Notice('Please select valid .html, .htm, .txt, .md, .annotation, or .json export files.');
+                return;
+            }
+            this.selectedFiles = accepted;
+            labelText.setText(accepted.length === 1
+                ? `Selected: ${accepted[0].name}`
+                : `Selected ${accepted.length} files: ${accepted.map((f) => f.name).join(', ')}`);
+            uploadBox.addClass('is-selected');
+            icon.addClass('is-selected');
+        };
+        input.onchange = () => {
+            if (input.files && input.files.length > 0) {
+                handleFiles(input.files);
+            }
+        };
+        uploadBox.ondragover = (e) => {
+            e.preventDefault();
+            uploadBox.addClass('is-dragover');
+        };
+        uploadBox.ondragleave = () => {
+            uploadBox.removeClass('is-dragover');
+        };
+        uploadBox.ondrop = (e) => {
+            var _a;
+            e.preventDefault();
+            uploadBox.removeClass('is-dragover');
+            if ((_a = e.dataTransfer) === null || _a === void 0 ? void 0 : _a.files.length) {
+                handleFiles(e.dataTransfer.files);
+            }
+        };
+        const btn = container.createEl('button', {
+            text: 'Transform Now',
+            cls: 'kt-submit-btn'
+        });
+        btn.onclick = async () => {
+            if (this.selectedFiles.length === 0) {
+                new obsidian_1.Notice('Please select or drop at least one reading export file.');
+                return;
+            }
+            try {
+                const loadedFiles = await Promise.all(this.selectedFiles.map((file) => new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        var _a;
+                        if (typeof ((_a = e.target) === null || _a === void 0 ? void 0 : _a.result) === 'string') {
+                            resolve({ content: e.target.result, name: file.name });
+                        }
+                        else {
+                            reject(new Error(`Unable to read ${file.name}`));
+                        }
+                    };
+                    reader.onerror = () => reject(new Error(`Failed reading ${file.name}`));
+                    reader.readAsText(file, 'UTF-8');
+                })));
+                this.callback(loadedFiles);
+                this.close();
+            }
+            catch (err) {
+                new obsidian_1.Notice('⚠️ Failed to read one or more selected files.');
+                console.error('[Kindle Transformation]', err);
+            }
+        };
+    }
+    onClose() {
+        this.contentEl.empty();
+    }
+}
+class KindleTransformationSettingTab extends obsidian_1.PluginSettingTab {
+    constructor(app, plugin) {
+        super(app, plugin);
+        this.plugin = plugin;
+    }
+    display() {
+        const { containerEl } = this;
+        containerEl.empty();
+        let previewCodeEl = null;
+        const updatePreview = () => {
+            if (!previewCodeEl)
+                return;
+            const calloutType = sanitizeCalloutType(this.plugin.settings.calloutType);
+            const fold = this.plugin.settings.calloutFold === 'open'
+                ? '+'
+                : this.plugin.settings.calloutFold === 'closed'
+                    ? '-'
+                    : '';
+            const sample = `> [!${calloutType}]${fold} Chapter 1\n` +
+                this.plugin.formatSingleHighlight('Typing long notes on e-ink is slow—just tap a single letter like "Q" or "C".', 'Q') +
+                this.plugin.formatSingleHighlight('Or add a short keyword after the letter for deeper review later.', 'L: Core argument to expand in my paper notebook');
+            previewCodeEl.setText(sample.trim());
+        };
+        new obsidian_1.Setting(containerEl).setName('Import & File Output').setHeading();
+        new obsidian_1.Setting(containerEl)
+            .setName('Save folder')
+            .setDesc('Target folder relative to vault root (e.g. Reading/Kindle). Leave blank for vault root.')
+            .addText((text) => text
+            .setPlaceholder('Reading/Kindle')
+            .setValue(this.plugin.settings.defaultFolder)
+            .onChange(async (val) => {
+            this.plugin.settings.defaultFolder = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian_1.Setting(containerEl)
+            .setName('Open imported note automatically')
+            .setDesc('Open the newly created Markdown note right after import.')
+            .addToggle((toggle) => toggle.setValue(this.plugin.settings.openAfterImport).onChange(async (val) => {
+            this.plugin.settings.openAfterImport = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian_1.Setting(containerEl)
+            .setName('Split multi-book My Clippings.txt into separate notes')
+            .setDesc('When enabled, importing a multi-book My Clippings.txt creates one Markdown file per book. When disabled, books are grouped as chapters in one note.')
+            .addToggle((toggle) => toggle.setValue(this.plugin.settings.splitClippingsByBook).onChange(async (val) => {
+            this.plugin.settings.splitClippingsByBook = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian_1.Setting(containerEl)
+            .setName('Include YAML frontmatter')
+            .setDesc('Add title, author, source, import date, highlight count, and tags as Obsidian Properties.')
+            .addToggle((toggle) => toggle.setValue(this.plugin.settings.includeFrontmatter).onChange(async (val) => {
+            this.plugin.settings.includeFrontmatter = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian_1.Setting(containerEl)
+            .setName('Default frontmatter tags')
+            .setDesc('Comma-separated tags added to YAML frontmatter (e.g. reading, highlights).')
+            .addText((text) => text
+            .setPlaceholder('reading, highlights')
+            .setValue(this.plugin.settings.defaultTags)
+            .onChange(async (val) => {
+            this.plugin.settings.defaultTags = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian_1.Setting(containerEl).setName('Structure & Safe Formatting').setHeading();
+        new obsidian_1.Setting(containerEl)
+            .setName('Notes section heading')
+            .setDesc('Top-level heading placed at the start of imported notes (leave blank to omit).')
+            .addText((text) => text
+            .setPlaceholder('Reading Notes')
+            .setValue(this.plugin.settings.notesHeading)
+            .onChange(async (val) => {
+            this.plugin.settings.notesHeading = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian_1.Setting(containerEl)
+            .setName('Review section heading')
+            .setDesc('Trailing heading appended at the bottom for your summary/review (leave blank to omit).')
+            .addText((text) => text
+            .setPlaceholder('Book Review')
+            .setValue(this.plugin.settings.reviewHeading)
+            .onChange(async (val) => {
+            this.plugin.settings.reviewHeading = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian_1.Setting(containerEl)
+            .setName('Callout type')
+            .setDesc('Obsidian callout identifier for chapter blocks (e.g. Highlight, quote, note, info).')
+            .addText((text) => text
+            .setPlaceholder('Highlight')
+            .setValue(this.plugin.settings.calloutType)
+            .onChange(async (val) => {
+            this.plugin.settings.calloutType = sanitizeCalloutType(val);
+            await this.plugin.saveSettings();
+            updatePreview();
+        }));
+        new obsidian_1.Setting(containerEl)
+            .setName('Callout folding behavior')
+            .setDesc('Choose whether chapter callouts are static, expanded (+), or collapsed (-) by default.')
+            .addDropdown((dd) => dd
+            .addOption('none', 'Default (not foldable)')
+            .addOption('open', 'Foldable, expanded (+)')
+            .addOption('closed', 'Foldable, collapsed (-)')
+            .setValue(this.plugin.settings.calloutFold)
+            .onChange(async (val) => {
+            this.plugin.settings.calloutFold = val;
+            await this.plugin.saveSettings();
+            updatePreview();
+        }));
+        new obsidian_1.Setting(containerEl)
+            .setName('Label rendering style')
+            .setDesc('Choose colored HTML spans or pure Markdown (bold, Obsidian #tag, or plain text).')
+            .addDropdown((dd) => dd
+            .addOption('colored-html', 'Colored label (HTML span)')
+            .addOption('bold-markdown', 'Bold label (pure Markdown)')
+            .addOption('tag', 'Obsidian #tag (pure Markdown)')
+            .addOption('plain', 'Plain text (pure Markdown)')
+            .setValue(this.plugin.settings.labelStyle)
+            .onChange(async (val) => {
+            this.plugin.settings.labelStyle = val;
+            await this.plugin.saveSettings();
+            updatePreview();
+        }));
+        new obsidian_1.Setting(containerEl)
+            .setName('Personal note style')
+            .setDesc('How your personal notes under each highlight are styled (multi-line safe).')
+            .addDropdown((dd) => dd
+            .addOption('highlight', 'Highlighted (==note==)')
+            .addOption('italic', 'Italic (*note*)')
+            .addOption('bold', 'Bold (**note**)')
+            .addOption('plain', 'Plain text')
+            .setValue(this.plugin.settings.noteStyle)
+            .onChange(async (val) => {
+            this.plugin.settings.noteStyle = val;
+            await this.plugin.saveSettings();
+            updatePreview();
+        }));
+        new obsidian_1.Setting(containerEl)
+            .setName('Highlight & note icons')
+            .setDesc('Optional emoji/icon prefixes for highlights and personal notes (leave blank for none).')
+            .addText((text) => text
+            .setPlaceholder('🟨')
+            .setValue(this.plugin.settings.highlightIcon)
+            .onChange(async (val) => {
+            this.plugin.settings.highlightIcon = val;
+            await this.plugin.saveSettings();
+            updatePreview();
+        }))
+            .addText((text) => text
+            .setPlaceholder('📝')
+            .setValue(this.plugin.settings.noteIcon)
+            .onChange(async (val) => {
+            this.plugin.settings.noteIcon = val;
+            await this.plugin.saveSettings();
+            updatePreview();
+        }));
+        new obsidian_1.Setting(containerEl).setName('Shorthand Prefix & Color Mapping').setHeading();
+        containerEl.createEl('p', {
+            text: 'While reading, tap a single letter (e.g. "Q") or prefix + keyword (e.g. "L: Core claim") as a note. Works identically across Kindle HTML, My Clippings.txt, Readest, Thorium Reader, and plain text.',
+            cls: 'setting-item-description'
+        });
+        const mapContainer = containerEl.createDiv({ cls: 'kt-color-map' });
+        const drawMap = () => {
+            mapContainer.empty();
+            this.plugin.settings.colorMap.forEach((item, index) => {
+                const row = mapContainer.createDiv({ cls: 'kt-color-row' });
+                const letterInput = row.createEl('input', {
+                    type: 'text',
+                    value: item.letter,
+                    cls: 'kt-letter-input',
+                    attr: { maxlength: '4', 'aria-label': 'Prefix letters' }
+                });
+                letterInput.onchange = async () => {
+                    item.letter = letterInput.value.trim().toUpperCase().slice(0, 4);
+                    letterInput.value = item.letter;
+                    await this.plugin.saveSettings();
+                    updatePreview();
+                };
+                const colorInput = row.createEl('input', {
+                    type: 'color',
+                    value: sanitizeHexColor(item.color),
+                    cls: 'kt-color-input',
+                    attr: { 'aria-label': 'Label color' }
+                });
+                colorInput.onchange = async () => {
+                    item.color = sanitizeHexColor(colorInput.value);
+                    await this.plugin.saveSettings();
+                    updatePreview();
+                };
+                const labelInput = row.createEl('input', {
+                    type: 'text',
+                    value: item.label,
+                    cls: 'kt-label-input',
+                    attr: { placeholder: 'Label name' }
+                });
+                labelInput.onchange = async () => {
+                    item.label = labelInput.value.trim();
+                    await this.plugin.saveSettings();
+                    updatePreview();
+                };
+                const delBtn = row.createEl('button', { text: 'Delete' });
+                delBtn.onclick = async () => {
+                    this.plugin.settings.colorMap.splice(index, 1);
+                    await this.plugin.saveSettings();
+                    drawMap();
+                    updatePreview();
+                };
+            });
+        };
+        drawMap();
+        new obsidian_1.Setting(containerEl)
+            .addButton((btn) => btn.setButtonText('Add new label').onClick(async () => {
+            this.plugin.settings.colorMap.push({ letter: 'X', color: '#3b82f6', label: 'Custom' });
+            await this.plugin.saveSettings();
+            drawMap();
+            updatePreview();
+        }))
+            .addButton((btn) => btn.setButtonText('Reset defaults').onClick(async () => {
+            this.plugin.settings.colorMap = cloneColorMap(DEFAULT_COLOR_MAP);
+            await this.plugin.saveSettings();
+            drawMap();
+            updatePreview();
+            new obsidian_1.Notice('Color label mapping reset to defaults.');
+        }));
+        new obsidian_1.Setting(containerEl).setName('Live Markdown Preview').setHeading();
+        const previewBox = containerEl.createDiv({ cls: 'kt-preview-box' });
+        previewCodeEl = previewBox.createEl('pre', { cls: 'kt-preview-code' });
+        updatePreview();
+    }
+}

@@ -1,0 +1,128 @@
+/* Scoped styles for Kindle Transformation plugin */
+
+.kt-modal-container {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	padding: 10px;
+	gap: 16px;
+}
+
+.kt-modal-title {
+	margin: 0;
+}
+
+.kt-modal-subtitle {
+	margin: 0;
+	font-size: 13px;
+	color: var(--text-muted);
+	text-align: center;
+}
+
+.kt-upload-box {
+	width: 100%;
+	min-height: 150px;
+	border: 2px dashed var(--background-modifier-border);
+	border-radius: 14px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	background: var(--background-primary-alt);
+	transition: border-color 0.2s ease, background-color 0.2s ease;
+	padding: 16px;
+	text-align: center;
+}
+
+.kt-upload-box:hover,
+.kt-upload-box.is-dragover,
+.kt-upload-box.is-selected {
+	border-color: var(--interactive-accent);
+}
+
+.kt-upload-icon {
+	font-size: 38px;
+	margin-bottom: 10px;
+	transition: transform 0.2s ease;
+}
+
+.kt-upload-icon.is-selected {
+	transform: scale(1.15);
+}
+
+.kt-upload-label {
+	font-size: 14px;
+	color: var(--text-muted);
+	word-break: break-word;
+}
+
+.kt-upload-box.is-selected .kt-upload-label {
+	color: var(--interactive-accent);
+	font-weight: 500;
+}
+
+.kt-file-input {
+	display: none;
+}
+
+.kt-submit-btn {
+	width: 100%;
+	padding: 12px 16px;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border: none;
+	border-radius: 8px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.kt-submit-btn:hover {
+	opacity: 0.92;
+}
+
+.kt-color-map {
+	margin: 12px 0;
+}
+
+.kt-color-row {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 8px;
+	align-items: center;
+}
+
+.kt-letter-input {
+	width: 56px;
+	text-align: center;
+	text-transform: uppercase;
+}
+
+.kt-color-input {
+	width: 42px;
+	height: 30px;
+	padding: 2px;
+	cursor: pointer;
+}
+
+.kt-label-input {
+	flex: 1;
+}
+
+.kt-preview-box {
+	background: var(--background-primary-alt);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	padding: 12px;
+	margin-top: 8px;
+	overflow-x: auto;
+}
+
+.kt-preview-code {
+	margin: 0;
+	font-family: var(--font-monospace);
+	font-size: 12px;
+	white-space: pre-wrap;
+	word-break: break-word;
+	color: var(--text-normal);
+}

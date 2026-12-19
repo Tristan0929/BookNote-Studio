@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+
+# Local plugin runtime data & vault path config
+data.json
+.env.local
+*.log

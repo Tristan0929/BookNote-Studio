@@ -1,0 +1,30 @@
+{
+  "name": "kindle-transformation",
+  "version": "1.5.0",
+  "description": "Zero-friction shorthand highlight importer for Kindle (HTML & My Clippings.txt), Readest, Thorium Reader, and Onyx Boox.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "tsc -p tsconfig.json -w",
+    "build": "tsc -p tsconfig.json",
+    "sync": "node scripts/sync-vault.mjs",
+    "release": "node scripts/release.mjs"
+  },
+  "keywords": [
+    "obsidian",
+    "obsidian-plugin",
+    "kindle",
+    "readest",
+    "thorium-reader",
+    "clippings",
+    "highlights",
+    "markdown",
+    "notes"
+  ],
+  "author": "Tj",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^14.14.2",
+    "obsidian": "https://github.com/obsidianmd/obsidian-api/tarball/master",
+    "typescript": "^4.0.3"
+  }
+}

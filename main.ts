@@ -1,0 +1,1664 @@
+import { App, Modal, Notice, Plugin, PluginSettingTab, Setting, TFile, normalizePath } from 'obsidian';
+
+interface ColorLabelRule {
+	letter: string;
+	color: string;
+	label: string;
+}
+
+type CalloutFoldMode = 'none' | 'open' | 'closed';
+type LabelRenderStyle = 'colored-html' | 'bold-markdown' | 'tag' | 'plain';
+type NoteRenderStyle = 'highlight' | 'italic' | 'bold' | 'plain';
+
+interface KindleTransformationSettings {
+	defaultFolder: string;
+	openAfterImport: boolean;
+	splitClippingsByBook: boolean;
+	includeFrontmatter: boolean;
+	defaultTags: string;
+	notesHeading: string;
+	reviewHeading: string;
+	calloutType: string;
+	calloutFold: CalloutFoldMode;
+	labelStyle: LabelRenderStyle;
+	noteStyle: NoteRenderStyle;
+	highlightIcon: string;
+	noteIcon: string;
+	colorMap: ColorLabelRule[];
+}
+
+interface ParsedHighlight {
+	chapter: string;
+	text: string;
+	note: string;
+}
+
+interface ParsedDocument {
+	source: string;
+	bookTitle: string;
+	author: string;
+	highlights: ParsedHighlight[];
+}
+
+const DEFAULT_COLOR_MAP: ColorLabelRule[] = [
+	{ letter: 'H', color: '#d38400', label: 'Highlight' },
+	{ letter: 'Q', color: '#c61700', label: 'Question' },
+	{ letter: 'L', color: '#7705a8', label: 'Logic' },
+	{ letter: 'N', color: '#063193', label: 'Note' },
+	{ letter: 'C', color: '#006225', label: 'Concept' },
+	{ letter: 'I', color: '#000000', label: 'Important' }
+];
+
+const DEFAULT_SETTINGS: KindleTransformationSettings = {
+	defaultFolder: '',
+	openAfterImport: true,
+	splitClippingsByBook: false,
+	includeFrontmatter: true,
+	defaultTags: 'reading, highlights',
+	notesHeading: 'Reading Notes',
+	reviewHeading: 'Book Review',
+	calloutType: 'Highlight',
+	calloutFold: 'none',
+	labelStyle: 'colored-html',
+	noteStyle: 'highlight',
+	highlightIcon: '🟨',
+	noteIcon: '📝',
+	colorMap: DEFAULT_COLOR_MAP
+};
+
+const VALID_CALLOUT_FOLDS: CalloutFoldMode[] = ['none', 'open', 'closed'];
+const VALID_LABEL_STYLES: LabelRenderStyle[] = ['colored-html', 'bold-markdown', 'tag', 'plain'];
+const VALID_NOTE_STYLES: NoteRenderStyle[] = ['highlight', 'italic', 'bold', 'plain'];
+
+const HIGHLIGHT_KEYWORDS = [
+	'highlight',
+	'标注',
+	'ハイライト',
+	'markierung',
+	'surlignement',
+	'subrayado',
+	'evidenziazione',
+	'destaque'
+];
+
+const NOTE_KEYWORDS = [
+	'note',
+	'笔记',
+	'メモ',
+	'notiz',
+	'nota'
+];
+
+const BOOKMARK_KEYWORDS = [
+	'bookmark',
+	'书签',
+	'ブックマーク',
+	'lesezeichen',
+	'signet',
+	'marcador',
+	'segnalibro'
+];
+
+function cloneColorMap(rules: ColorLabelRule[]): ColorLabelRule[] {
+	return rules.map((r) => ({
+		letter: r.letter,
+		color: sanitizeHexColor(r.color),
+		label: r.label
+	}));
+}
+
+function sanitizeHexColor(color: string): string {
+	const trimmed = (color || '').trim();
+	return /^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/.test(trimmed) ? trimmed : '#d38400';
+}
+
+function escapeHtml(text: string): string {
+	return text
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;');
+}
+
+function sanitizeCalloutType(raw: string): string {
+	const cleaned = (raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+	return cleaned || 'Highlight';
+}
+
+function sanitizeTag(raw: string): string {
+	return raw
+		.trim()
+		.replace(/^#+/, '')
+		.replace(/\s+/g, '-')
+		.replace(/[^\p{L}\p{N}_/-]/gu, '');
+}
+
+function yamlQuote(value: string): string {
+	const cleaned = value.replace(/\r?\n/g, ' ').trim();
+	return `"${cleaned.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+function sanitizeFileName(rawName: string): string {
+	return (
+		rawName
+			.replace(/\.(html?|txt|md|annotation|json)$/i, '')
+			.replace(/\s*-\s*Notebook$/i, '')
+			.replace(/[\\/:*?"<>|]/g, '-')
+			.replace(/\s+/g, ' ')
+			.trim() || 'Reading Notes'
+	);
+}
+
+function normalizeLines(text: string): string[] {
+	return text
+		.replace(/\r\n/g, '\n')
+		.replace(/\r/g, '\n')
+		.split('\n')
+		.map((line) => line.trim())
+		.filter((line) => line.length > 0);
+}
+
+function formatBlockquoteText(text: string): string {
+	return normalizeLines(text).join('\n>   ');
+}
+
+function formatNoteLines(noteText: string, noteIcon: string, style: NoteRenderStyle): string {
+	const lines = normalizeLines(noteText);
+	if (lines.length === 0) return '';
+
+	const wrapLine = (line: string): string => {
+		switch (style) {
+			case 'highlight':
+				return `==${line}==`;
+			case 'italic':
+				return `*${line}*`;
+			case 'bold':
+				return `**${line}**`;
+			case 'plain':
+			default:
+				return line;
+		}
+	};
+
+	return (
+		lines
+			.map((line, idx) => {
+				const prefix = idx === 0 && noteIcon ? `${noteIcon} ` : '';
+				return `>   ${wrapLine(`${prefix}${line}`)}`;
+			})
+			.join('\n') + '\n'
+	);
+}
+
+function containsAnyKeyword(text: string, keywords: string[]): boolean {
+	const lower = text.toLowerCase();
+	return keywords.some((kw) => lower.includes(kw));
+}
+
+function extractLocationRange(metaLine: string): { start: number; end: number } | null {
+	// Matches "Location 123-125", "位置 #123-125", "Loc. 123", "page 12"
+	const locMatch = metaLine.match(/(?:location|loc\.?|位置|pos\.?|emplacement|posición)\s*#?(\d+)(?:\s*[-–]\s*(\d+))?/i);
+	if (locMatch) {
+		const start = parseInt(locMatch[1], 10);
+		const end = locMatch[2] ? parseInt(locMatch[2], 10) : start;
+		return { start, end };
+	}
+	const pageMatch = metaLine.match(/(?:page|p\.?|第)\s*(\d+)(?:\s*[-–]\s*(\d+))?/i);
+	if (pageMatch) {
+		const start = parseInt(pageMatch[1], 10);
+		const end = pageMatch[2] ? parseInt(pageMatch[2], 10) : start;
+		return { start, end };
+	}
+	return null;
+}
+
+function getTodayDateString(): string {
+	const now = new Date();
+	const yyyy = now.getFullYear();
+	const mm = String(now.getMonth() + 1).padStart(2, '0');
+	const dd = String(now.getDate()).padStart(2, '0');
+	return `${yyyy}-${mm}-${dd}`;
+}
+
+export default class KindleTransformationPlugin extends Plugin {
+	settings: KindleTransformationSettings = {
+		...DEFAULT_SETTINGS,
+		colorMap: cloneColorMap(DEFAULT_COLOR_MAP)
+	};
+
+	async onload() {
+		await this.loadSettings();
+
+		this.addRibbonIcon('book', 'Kindle Transformation', () => {
+			this.openFilePicker();
+		});
+
+		this.addCommand({
+			id: 'run-kindle-import',
+			name: 'Import Reading Notes (Kindle / Readest / Thorium / TXT / MD)',
+			callback: () => {
+				this.openFilePicker();
+			}
+		});
+
+		this.addSettingTab(new KindleTransformationSettingTab(this.app, this));
+	}
+
+	async loadSettings() {
+		const saved = await this.loadData();
+		const validColorMap =
+			saved && Array.isArray(saved.colorMap) && saved.colorMap.length > 0
+				? saved.colorMap
+						.filter(
+							(item: unknown): item is ColorLabelRule =>
+								Boolean(item) &&
+								typeof (item as ColorLabelRule).letter === 'string' &&
+								typeof (item as ColorLabelRule).color === 'string' &&
+								typeof (item as ColorLabelRule).label === 'string'
+						)
+						.map((item: ColorLabelRule) => ({
+							letter: item.letter.trim().toUpperCase().slice(0, 4),
+							color: sanitizeHexColor(item.color),
+							label: item.label.trim()
+						}))
+						.filter((item: ColorLabelRule) => item.letter.length > 0)
+				: cloneColorMap(DEFAULT_COLOR_MAP);
+
+		this.settings = {
+			defaultFolder: typeof saved?.defaultFolder === 'string' ? saved.defaultFolder : DEFAULT_SETTINGS.defaultFolder,
+			openAfterImport: typeof saved?.openAfterImport === 'boolean' ? saved.openAfterImport : DEFAULT_SETTINGS.openAfterImport,
+			splitClippingsByBook:
+				typeof saved?.splitClippingsByBook === 'boolean'
+					? saved.splitClippingsByBook
+					: DEFAULT_SETTINGS.splitClippingsByBook,
+			includeFrontmatter:
+				typeof saved?.includeFrontmatter === 'boolean' ? saved.includeFrontmatter : DEFAULT_SETTINGS.includeFrontmatter,
+			defaultTags: typeof saved?.defaultTags === 'string' ? saved.defaultTags : DEFAULT_SETTINGS.defaultTags,
+			notesHeading: typeof saved?.notesHeading === 'string' ? saved.notesHeading : DEFAULT_SETTINGS.notesHeading,
+			reviewHeading: typeof saved?.reviewHeading === 'string' ? saved.reviewHeading : DEFAULT_SETTINGS.reviewHeading,
+			calloutType:
+				typeof saved?.calloutType === 'string'
+					? sanitizeCalloutType(saved.calloutType)
+					: DEFAULT_SETTINGS.calloutType,
+			calloutFold: VALID_CALLOUT_FOLDS.includes(saved?.calloutFold) ? saved.calloutFold : DEFAULT_SETTINGS.calloutFold,
+			labelStyle: VALID_LABEL_STYLES.includes(saved?.labelStyle) ? saved.labelStyle : DEFAULT_SETTINGS.labelStyle,
+			noteStyle: VALID_NOTE_STYLES.includes(saved?.noteStyle) ? saved.noteStyle : DEFAULT_SETTINGS.noteStyle,
+			highlightIcon: typeof saved?.highlightIcon === 'string' ? saved.highlightIcon : DEFAULT_SETTINGS.highlightIcon,
+			noteIcon: typeof saved?.noteIcon === 'string' ? saved.noteIcon : DEFAULT_SETTINGS.noteIcon,
+			colorMap: validColorMap.length > 0 ? validColorMap : cloneColorMap(DEFAULT_COLOR_MAP)
+		};
+	}
+
+	async saveSettings() {
+		await this.saveData(this.settings);
+	}
+
+	private async ensureFolderExists(folderPath: string): Promise<void> {
+		const normalized = normalizePath(folderPath.replace(/^\/+|\/+$/g, ''));
+		if (!normalized || normalized === '.') return;
+
+		const segments = normalized.split('/');
+		let current = '';
+		for (const segment of segments) {
+			current = current ? `${current}/${segment}` : segment;
+			if (!this.app.vault.getAbstractFileByPath(current)) {
+				await this.app.vault.createFolder(current);
+			}
+		}
+	}
+
+	openFilePicker() {
+		new TransformationModal(this.app, async (files: Array<{ content: string; name: string }>) => {
+			let createdNoteCount = 0;
+			let totalHighlights = 0;
+			let lastCreatedFile: TFile | null = null;
+
+			const folderPath = this.settings.defaultFolder.trim().replace(/^\/+|\/+$/g, '');
+			if (folderPath) {
+				await this.ensureFolderExists(folderPath);
+			}
+
+			for (const file of files) {
+				try {
+					const docs = this.parseReadingDocuments(file.content, file.name);
+					const nonEmptyDocs = docs.filter((d) => d.highlights.length > 0);
+					if (nonEmptyDocs.length === 0) {
+						new Notice(`⚠️ No highlights found in "${file.name}".`);
+						continue;
+					}
+
+					for (const parsed of nonEmptyDocs) {
+						const markdown = this.renderMarkdown(parsed);
+						const baseName = sanitizeFileName(parsed.bookTitle || file.name);
+
+						let finalFileName = `${baseName}.md`;
+						let finalPath = folderPath
+							? normalizePath(`${folderPath}/${finalFileName}`)
+							: normalizePath(finalFileName);
+
+						let count = 1;
+						while (this.app.vault.getAbstractFileByPath(finalPath)) {
+							finalFileName = `${baseName} (${count}).md`;
+							finalPath = folderPath
+								? normalizePath(`${folderPath}/${finalFileName}`)
+								: normalizePath(finalFileName);
+							count++;
+						}
+
+						const created = await this.app.vault.create(finalPath, markdown);
+						lastCreatedFile = created;
+						createdNoteCount++;
+						totalHighlights += parsed.highlights.length;
+					}
+				} catch (e) {
+					new Notice(`⚠️ Failed to import "${file.name}". Check developer console for details.`);
+					console.error('[Kindle Transformation]', e);
+				}
+			}
+
+			if (createdNoteCount > 0) {
+				if (createdNoteCount === 1 && lastCreatedFile) {
+					new Notice(`✨ Imported ${totalHighlights} highlights to: ${lastCreatedFile.path}`);
+				} else {
+					new Notice(`✨ Imported ${totalHighlights} highlights into ${createdNoteCount} notes.`);
+				}
+
+				if (this.settings.openAfterImport && lastCreatedFile) {
+					await this.app.workspace.getLeaf(false).openFile(lastCreatedFile);
+				}
+			}
+		}).open();
+	}
+
+	parseReadingDocuments(content: string, fileName: string): ParsedDocument[] {
+		const trimmed = content.trim();
+		const lowerName = fileName.toLowerCase();
+
+		if (
+			lowerName.endsWith('.annotation') ||
+			lowerName.endsWith('.json') ||
+			(trimmed.startsWith('{') && trimmed.includes('"AnnotationSet"'))
+		) {
+			return [this.parseThoriumAnnotationJson(content, fileName)];
+		}
+
+		if (lowerName.endsWith('.html') || lowerName.endsWith('.htm') || /^<!doctype html|<html\b/i.test(trimmed)) {
+			return [this.parseKindleHTML(content, fileName)];
+		}
+
+		if (trimmed.includes('==========')) {
+			return this.parseKindleClippings(content, fileName, this.settings.splitClippingsByBook);
+		}
+
+		if (
+			trimmed.includes('-------------------') &&
+			(/【(?:笔记|Note|标注|Highlight)】/i.test(trimmed) || /\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(trimmed))
+		) {
+			return [this.parseBooxTxt(content, fileName)];
+		}
+
+		if (lowerName.endsWith('.md') || /^#{1,6}\s+|^>\s+/m.test(trimmed)) {
+			return [this.parseMarkdownHighlights(content, fileName)];
+		}
+
+		return [this.parseGenericPlainText(content, fileName)];
+	}
+
+	parseReadingFile(content: string, fileName: string): ParsedDocument {
+		const docs = this.parseReadingDocuments(content, fileName);
+		return (
+			docs[0] || {
+				source: 'Unknown',
+				bookTitle: sanitizeFileName(fileName),
+				author: '',
+				highlights: []
+			}
+		);
+	}
+
+	parseThoriumAnnotationJson(jsonText: string, fileName: string): ParsedDocument {
+		const data = JSON.parse(jsonText);
+		const about = data?.about || {};
+		const rawTitle =
+			(typeof about['dc:title'] === 'string' && about['dc:title']) ||
+			(typeof data?.title === 'string' && data.title) ||
+			sanitizeFileName(fileName);
+
+		let author = '';
+		if (Array.isArray(about['dc:creator'])) {
+			author = about['dc:creator'].filter((v: unknown) => typeof v === 'string').join(', ');
+		} else if (typeof about['dc:creator'] === 'string') {
+			author = about['dc:creator'];
+		}
+
+		const items = Array.isArray(data?.items) ? data.items : [];
+		const highlights: ParsedHighlight[] = [];
+
+		for (const item of items) {
+			if (!item || typeof item !== 'object') continue;
+			if (item.motivation === 'bookmarking') continue;
+
+			let highlightText = '';
+			const selectors = Array.isArray(item?.target?.selector)
+				? item.target.selector
+				: item?.target?.selector
+				? [item.target.selector]
+				: [];
+
+			for (const sel of selectors) {
+				if (sel && sel.type === 'TextQuoteSelector' && typeof sel.exact === 'string') {
+					highlightText = sel.exact.trim();
+					break;
+				}
+			}
+
+			let noteText = '';
+			if (typeof item?.body?.value === 'string') {
+				noteText = item.body.value.trim();
+			} else if (Array.isArray(item?.body)) {
+				noteText = item.body
+					.map((b: { value?: string }) => (typeof b?.value === 'string' ? b.value.trim() : ''))
+					.filter(Boolean)
+					.join('\n');
+			}
+
+			// If Thorium annotation has a tag and user didn't already put a prefix in noteText, preserve it cleanly
+			if (!noteText && typeof item?.body?.tag === 'string' && item.body.tag.trim()) {
+				noteText = item.body.tag.trim();
+			}
+
+			let chapter = '';
+			const headings = item?.target?.meta?.headings;
+			if (Array.isArray(headings) && headings.length > 0) {
+				const first = headings[0];
+				chapter = typeof first === 'string' ? first.trim() : typeof first?.txt === 'string' ? first.txt.trim() : '';
+			} else if (typeof headings === 'string') {
+				chapter = headings.trim();
+			}
+
+			if (highlightText) {
+				highlights.push({
+					chapter,
+					text: highlightText,
+					note: noteText
+				});
+			} else if (noteText) {
+				highlights.push({
+					chapter,
+					text: noteText,
+					note: ''
+				});
+			}
+		}
+
+		return {
+			source: 'Thorium Reader',
+			bookTitle: rawTitle.trim() || sanitizeFileName(fileName),
+			author: author.trim(),
+			highlights
+		};
+	}
+
+	parseKindleHTML(htmlString: string, fileName: string): ParsedDocument {
+		const parser = new DOMParser();
+		const doc = parser.parseFromString(htmlString, 'text/html');
+		const highlights: ParsedHighlight[] = [];
+
+		const isLegacyFormat = doc.querySelector('.bodyContainer') !== null;
+
+		if (isLegacyFormat) {
+			const bookTitle = doc.querySelector('.bookTitle')?.textContent?.trim() || sanitizeFileName(fileName);
+			const author = doc.querySelector('.authors')?.textContent?.trim() || '';
+			const elements = Array.from(doc.querySelectorAll('.sectionHeading, .noteHeading, .noteText'));
+
+			let currentChapter = '';
+			for (let i = 0; i < elements.length; i++) {
+				const el = elements[i];
+				if (el.classList.contains('sectionHeading')) {
+					currentChapter = el.textContent?.trim() || 'Untitled Section';
+				} else if (el.classList.contains('noteHeading')) {
+					const headingText = el.textContent?.trim() || '';
+					const hasHighlightSpan = el.querySelector('span[class*="highlight_"]') !== null;
+					const isHighlight = hasHighlightSpan || containsAnyKeyword(headingText, HIGHLIGHT_KEYWORDS);
+					const isStandaloneNote = !isHighlight && containsAnyKeyword(headingText, NOTE_KEYWORDS);
+
+					if (isHighlight) {
+						const textEl = elements[i + 1];
+						const highlightText = textEl?.classList.contains('noteText') ? textEl.textContent?.trim() || '' : '';
+						if (!highlightText) continue;
+
+						let rawNote = '';
+						const nextHeading = elements[i + 2];
+						if (
+							nextHeading &&
+							nextHeading.classList.contains('noteHeading') &&
+							containsAnyKeyword(nextHeading.textContent || '', NOTE_KEYWORDS) &&
+							!nextHeading.querySelector('span[class*="highlight_"]')
+						) {
+							const noteTextEl = elements[i + 3];
+							if (noteTextEl?.classList.contains('noteText')) {
+								rawNote = noteTextEl.textContent?.trim() || '';
+								i += 2;
+							}
+						}
+
+						highlights.push({
+							chapter: currentChapter,
+							text: highlightText,
+							note: rawNote
+						});
+						i++;
+					} else if (isStandaloneNote) {
+						const noteTextEl = elements[i + 1];
+						const noteText = noteTextEl?.classList.contains('noteText') ? noteTextEl.textContent?.trim() || '' : '';
+						if (noteText) {
+							highlights.push({
+								chapter: currentChapter,
+								text: noteText,
+								note: ''
+							});
+							i++;
+						}
+					}
+				}
+			}
+
+			return {
+				source: 'Kindle HTML',
+				bookTitle,
+				author,
+				highlights
+			};
+		}
+
+		// Newer Kindle app HTML export format
+		const newFormatBlocks = Array.from(
+			doc.querySelectorAll('div[style*="font-size:14pt"], div[style*="padding-top:0.5em"]')
+		);
+		if (newFormatBlocks.length > 0) {
+			const titleEl = doc.querySelector('div[style*="font-size:20pt"], div[style*="font-size:18pt"], h1');
+			const bookTitle = titleEl?.textContent?.trim() || sanitizeFileName(fileName);
+			const authorEl = doc.querySelector('div[style*="font-size:16pt"], h2');
+			const author = authorEl?.textContent?.trim() || '';
+
+			let currentChapter = '';
+			newFormatBlocks.forEach((block) => {
+				const blockStyle = block.getAttribute('style') || '';
+				if (blockStyle.includes('font-size:14pt')) {
+					currentChapter = block.textContent?.trim() || 'Untitled Section';
+				} else if (blockStyle.includes('padding-top:0.5em')) {
+					const highlightEl = block.querySelector('div[style*="font-size:12pt"]');
+					const noteEl = block.querySelector('div[style*="font-size:11pt"]');
+					const highlightText = highlightEl?.textContent?.trim() || '';
+					if (highlightText) {
+						highlights.push({
+							chapter: currentChapter,
+							text: highlightText,
+							note: noteEl?.textContent?.trim() || ''
+						});
+					}
+				}
+			});
+
+			return {
+				source: 'Kindle HTML',
+				bookTitle,
+				author,
+				highlights
+			};
+		}
+
+		// Fallback for Thorium Reader HTML / generic reading HTML exports (blockquote-based)
+		const bookTitle =
+			doc.querySelector('h1')?.textContent?.trim() ||
+			doc.querySelector('title')?.textContent?.trim() ||
+			sanitizeFileName(fileName);
+		let currentChapter = '';
+		const nodes = Array.from(doc.querySelectorAll('h2, h3, blockquote'));
+		for (const node of nodes) {
+			const tag = node.tagName.toLowerCase();
+			if (tag === 'h2' || tag === 'h3') {
+				currentChapter = node.textContent?.trim() || '';
+			} else if (tag === 'blockquote') {
+				const quoteText = node.textContent?.trim() || '';
+				if (!quoteText) continue;
+
+				let noteText = '';
+				const nextSibling = node.nextElementSibling;
+				if (nextSibling && (nextSibling.tagName.toLowerCase() === 'p' || nextSibling.tagName.toLowerCase() === 'div')) {
+					const candidate = nextSibling.textContent?.trim() || '';
+					if (candidate && candidate.length < 2000) {
+						noteText = candidate.replace(/^(?:Note|Comment|笔记|批注)[:：]\s*/i, '').trim();
+					}
+				}
+
+				highlights.push({
+					chapter: currentChapter,
+					text: quoteText,
+					note: noteText
+				});
+			}
+		}
+
+		return {
+			source: 'Thorium / HTML Export',
+			bookTitle,
+			author: '',
+			highlights
+		};
+	}
+
+	parseKindleClippings(text: string, fileName: string, splitByBook: boolean): ParsedDocument[] {
+		const rawEntries = text.split(/={5,}/g);
+
+		interface BookBucket {
+			title: string;
+			author: string;
+			items: Array<ParsedHighlight & { loc: { start: number; end: number } | null }>;
+		}
+
+		const buckets = new Map<string, BookBucket>();
+
+		for (const raw of rawEntries) {
+			const lines = raw
+				.replace(/\uFEFF/g, '')
+				.replace(/\r\n/g, '\n')
+				.split('\n')
+				.map((l) => l.trim())
+				.filter((l) => l.length > 0);
+
+			if (lines.length < 3) continue;
+
+			const headerLine = lines[0];
+			const metaLine = lines[1];
+			const bodyText = lines.slice(2).join('\n').trim();
+			if (!bodyText) continue;
+
+			// Skip bookmarks without meaningful content
+			if (containsAnyKeyword(metaLine, BOOKMARK_KEYWORDS) && !containsAnyKeyword(metaLine, HIGHLIGHT_KEYWORDS)) {
+				continue;
+			}
+
+			let bookName = headerLine;
+			let bookAuthor = '';
+			const authorMatch = headerLine.match(/^(.*)\(([^()]+)\)\s*$/);
+			if (authorMatch) {
+				bookName = authorMatch[1].trim();
+				bookAuthor = authorMatch[2].trim();
+			}
+
+			if (!buckets.has(bookName)) {
+				buckets.set(bookName, { title: bookName, author: bookAuthor, items: [] });
+			}
+			const bucket = buckets.get(bookName)!;
+			if (!bucket.author && bookAuthor) {
+				bucket.author = bookAuthor;
+			}
+
+			const loc = extractLocationRange(metaLine);
+			const isNote = containsAnyKeyword(metaLine, NOTE_KEYWORDS) && !containsAnyKeyword(metaLine, HIGHLIGHT_KEYWORDS);
+
+			if (isNote) {
+				// Find matching highlight in this book: prefer overlapping/adjacent location, fallback to latest highlight without note
+				let matchedIndex = -1;
+				for (let idx = bucket.items.length - 1; idx >= 0; idx--) {
+					const candidate = bucket.items[idx];
+					if (loc && candidate.loc) {
+						const withinRange = loc.start >= candidate.loc.start - 5 && loc.start <= candidate.loc.end + 5;
+						if (withinRange) {
+							matchedIndex = idx;
+							break;
+						}
+					} else if (!candidate.note) {
+						matchedIndex = idx;
+						break;
+					}
+				}
+				if (matchedIndex === -1 && bucket.items.length > 0 && !bucket.items[bucket.items.length - 1].note) {
+					matchedIndex = bucket.items.length - 1;
+				}
+
+				if (matchedIndex !== -1) {
+					const target = bucket.items[matchedIndex];
+					target.note = target.note ? `${target.note}\n${bodyText}` : bodyText;
+				} else {
+					// Standalone note with no preceding highlight
+					bucket.items.push({
+						chapter: bookName,
+						text: bodyText,
+						note: '',
+						loc
+					});
+				}
+			} else {
+				// Auto-deduplicate overlapping re-highlights (Kindle saves partial drag adjustments in My Clippings.txt)
+				const prev = bucket.items[bucket.items.length - 1];
+				if (prev) {
+					const sameOrCloseLoc =
+						!loc || !prev.loc || (loc.start <= prev.loc.end + 3 && loc.end >= prev.loc.start - 3);
+					if (sameOrCloseLoc && (bodyText.includes(prev.text) || prev.text.includes(bodyText))) {
+						if (bodyText.length >= prev.text.length) {
+							prev.text = bodyText;
+							prev.loc = loc || prev.loc;
+						}
+						continue;
+					}
+				}
+
+				bucket.items.push({
+					chapter: bookName,
+					text: bodyText,
+					note: '',
+					loc
+				});
+			}
+		}
+
+		const allBooks = Array.from(buckets.values()).filter((b) => b.items.length > 0);
+		if (allBooks.length === 0) {
+			return [
+				{
+					source: 'Kindle Clippings (.txt)',
+					bookTitle: sanitizeFileName(fileName),
+					author: '',
+					highlights: []
+				}
+			];
+		}
+
+		if (splitByBook || allBooks.length === 1) {
+			return allBooks.map((book) => ({
+				source: 'Kindle Clippings (.txt)',
+				bookTitle: book.title,
+				author: book.author,
+				highlights: book.items.map((item) => ({
+					chapter: 'Highlights',
+					text: item.text,
+					note: item.note
+				}))
+			}));
+		}
+
+		// Combined mode: each book becomes a clean chapter/callout section
+		const combinedHighlights: ParsedHighlight[] = [];
+		for (const book of allBooks) {
+			for (const item of book.items) {
+				combinedHighlights.push({
+					chapter: book.title,
+					text: item.text,
+					note: item.note
+				});
+			}
+		}
+
+		return [
+			{
+				source: 'Kindle Clippings (.txt)',
+				bookTitle: sanitizeFileName(fileName),
+				author: '',
+				highlights: combinedHighlights
+			}
+		];
+	}
+
+	parseBooxTxt(text: string, fileName: string): ParsedDocument {
+		const cleaned = text.replace(/\uFEFF/g, '').replace(/\r\n/g, '\n');
+		const firstLine = cleaned.split('\n')[0]?.trim() || '';
+		let bookTitle = sanitizeFileName(fileName);
+		let author = '';
+
+		const titleMatch = firstLine.match(/<<(.+?)>>|《(.+?)》/);
+		if (titleMatch) {
+			bookTitle = (titleMatch[1] || titleMatch[2] || bookTitle).trim();
+		}
+
+		const blocks = cleaned.split(/-{5,}/g);
+		const highlights: ParsedHighlight[] = [];
+		let currentChapter = '';
+
+		for (const block of blocks) {
+			const lines = block
+				.split('\n')
+				.map((l) => l.trim())
+				.filter((l) => l.length > 0);
+			if (lines.length === 0) continue;
+
+			const filtered = lines.filter(
+				(l) =>
+					!/^读书笔记|^Reading Notes/i.test(l) &&
+					!/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(l) &&
+					!/^(Page|页码|页)\s*\d+/i.test(l)
+			);
+			if (filtered.length === 0) continue;
+
+			const highlightParts: string[] = [];
+			const noteParts: string[] = [];
+			let inNote = false;
+
+			for (const line of filtered) {
+				if (/^(?:作者|Author)[:：]\s*/i.test(line)) {
+					author = line.replace(/^(?:作者|Author)[:：]\s*/i, '').trim();
+					continue;
+				}
+				if (/^【(?:笔记|Note)】/i.test(line)) {
+					inNote = true;
+					const rest = line.replace(/^【(?:笔记|Note)】\s*/i, '').trim();
+					if (rest) noteParts.push(rest);
+					continue;
+				}
+				if (/^【(?:标注|Highlight)】/i.test(line)) {
+					inNote = false;
+					const rest = line.replace(/^【(?:标注|Highlight)】\s*/i, '').trim();
+					if (rest) highlightParts.push(rest);
+					continue;
+				}
+				if (/^Chapter\s+|^第.{1,8}[章节回部]/i.test(line) && highlightParts.length === 0) {
+					currentChapter = line;
+					continue;
+				}
+				if (inNote) {
+					noteParts.push(line);
+				} else {
+					highlightParts.push(line);
+				}
+			}
+
+			const highlightText = highlightParts.join('\n').trim();
+			if (highlightText) {
+				highlights.push({
+					chapter: currentChapter,
+					text: highlightText,
+					note: noteParts.join('\n').trim()
+				});
+			}
+		}
+
+		return {
+			source: 'Onyx Boox',
+			bookTitle,
+			author,
+			highlights
+		};
+	}
+
+	parseMarkdownHighlights(text: string, fileName: string): ParsedDocument {
+		const lines = text.replace(/\uFEFF/g, '').replace(/\r\n/g, '\n').split('\n');
+		const highlights: ParsedHighlight[] = [];
+		let bookTitle = '';
+		let author = '';
+		let currentChapter = '';
+		let pendingQuote: string[] = [];
+		let inFrontmatter = false;
+		let lastHighlightAcceptsNote = false;
+
+		const flushQuote = () => {
+			if (pendingQuote.length > 0) {
+				const combined = pendingQuote.join('\n').trim();
+				if (combined) {
+					highlights.push({
+						chapter: currentChapter,
+						text: combined,
+						note: ''
+					});
+					lastHighlightAcceptsNote = true;
+				}
+				pendingQuote = [];
+			}
+		};
+
+		for (let i = 0; i < lines.length; i++) {
+			const rawLine = lines[i];
+			const trimmed = rawLine.trim();
+
+			if (i === 0 && trimmed === '---') {
+				inFrontmatter = true;
+				continue;
+			}
+			if (inFrontmatter) {
+				if (trimmed === '---') {
+					inFrontmatter = false;
+					continue;
+				}
+				const titleFm = trimmed.match(/^title\s*:\s*["']?(.+?)["']?$/i);
+				if (titleFm) bookTitle = titleFm[1].trim();
+				const authorFm = trimmed.match(/^author\s*:\s*["']?(.+?)["']?$/i);
+				if (authorFm) author = authorFm[1].trim();
+				continue;
+			}
+
+			if (!trimmed) {
+				if (pendingQuote.length > 0) {
+					flushQuote();
+				} else if (highlights.length > 0 && highlights[highlights.length - 1].note) {
+					lastHighlightAcceptsNote = false;
+				}
+				continue;
+			}
+
+			const h1Match = trimmed.match(/^#\s+(.+)$/);
+			if (h1Match && !bookTitle) {
+				flushQuote();
+				bookTitle = h1Match[1].trim();
+				lastHighlightAcceptsNote = false;
+				continue;
+			}
+
+			const headingMatch = trimmed.match(/^#{2,6}\s+(.+)$/);
+			if (headingMatch) {
+				flushQuote();
+				currentChapter = headingMatch[1].trim();
+				lastHighlightAcceptsNote = false;
+				continue;
+			}
+
+			const authorLine = trimmed.match(/^(?:\*\*)?(?:Author|By|作者)(?:\*\*)?[:：]\s*(.+)$/i);
+			if (authorLine && !author && highlights.length === 0) {
+				author = authorLine[1].replace(/^\*\*|\*\*$/g, '').trim();
+				continue;
+			}
+
+			if (trimmed.startsWith('>')) {
+				const quoteContent = trimmed.replace(/^>+\s*/, '').trim();
+				if (/^\[![^\]]+\]/.test(quoteContent)) continue;
+				if (quoteContent) {
+					pendingQuote.push(quoteContent);
+				}
+				continue;
+			}
+
+			flushQuote();
+
+			const noteLine = trimmed.match(/^(?:[-*]\s+)?(?:\*\*)?(?:Note|Notes|Comment|笔记|批注)(?:\*\*)?[:：]\s*(.+)$/i);
+			if (noteLine && highlights.length > 0 && lastHighlightAcceptsNote) {
+				const prev = highlights[highlights.length - 1];
+				prev.note = prev.note ? `${prev.note}\n${noteLine[1].trim()}` : noteLine[1].trim();
+				continue;
+			}
+
+			const bulletMatch = trimmed.match(/^[-*+]\s+(.+)$/);
+			if (bulletMatch) {
+				const itemText = bulletMatch[1].trim();
+				if (itemText) {
+					highlights.push({
+						chapter: currentChapter,
+						text: itemText,
+						note: ''
+					});
+					lastHighlightAcceptsNote = true;
+				}
+				continue;
+			}
+
+			if (highlights.length > 0 && lastHighlightAcceptsNote && !/^[-*_]{3,}$/.test(trimmed)) {
+				const prev = highlights[highlights.length - 1];
+				prev.note = prev.note ? `${prev.note}\n${trimmed}` : trimmed;
+			}
+		}
+
+		flushQuote();
+
+		return {
+			source: 'Readest / Markdown',
+			bookTitle: bookTitle || sanitizeFileName(fileName),
+			author,
+			highlights
+		};
+	}
+
+	parseGenericPlainText(text: string, fileName: string): ParsedDocument {
+		const { styleMap, sortedKeys } = this.buildStyleMap();
+		const blocks = text
+			.replace(/\uFEFF/g, '')
+			.replace(/\r\n/g, '\n')
+			.split(/\n{2,}/)
+			.map((p) => p.trim())
+			.filter((p) => p.length > 0);
+
+		const highlights: ParsedHighlight[] = [];
+
+		for (const block of blocks) {
+			const lines = block
+				.split('\n')
+				.map((l) => l.trim())
+				.filter((l) => l.length > 0);
+			if (lines.length === 0) continue;
+
+			// If a paragraph block itself starts with Note:/笔记: or a configured shorthand prefix right after a highlight, attach as note
+			if (lines.length === 1 && highlights.length > 0 && !highlights[highlights.length - 1].note) {
+				const explicitNote = lines[0].match(/^(?:Note|Notes|Comment|笔记|批注)[:：]\s*(.+)$/i);
+				if (explicitNote) {
+					highlights[highlights.length - 1].note = explicitNote[1].trim();
+					continue;
+				}
+				if (this.hasExplicitPrefix(lines[0], styleMap, sortedKeys)) {
+					highlights[highlights.length - 1].note = lines[0];
+					continue;
+				}
+			}
+
+			// If a multi-line block has a trailing shorthand/note line, split highlight + note
+			if (lines.length >= 2) {
+				const lastLine = lines[lines.length - 1];
+				const explicitNote = lastLine.match(/^(?:Note|Notes|Comment|笔记|批注)[:：]\s*(.+)$/i);
+				if (explicitNote) {
+					highlights.push({
+						chapter: '',
+						text: lines.slice(0, -1).join('\n'),
+						note: explicitNote[1].trim()
+					});
+					continue;
+				}
+				if (this.hasExplicitPrefix(lastLine, styleMap, sortedKeys)) {
+					highlights.push({
+						chapter: '',
+						text: lines.slice(0, -1).join('\n'),
+						note: lastLine
+					});
+					continue;
+				}
+			}
+
+			highlights.push({
+				chapter: '',
+				text: lines.join('\n'),
+				note: ''
+			});
+		}
+
+		return {
+			source: 'Plain Text (.txt)',
+			bookTitle: sanitizeFileName(fileName),
+			author: '',
+			highlights
+		};
+	}
+
+	private buildStyleMap(): {
+		styleMap: Record<string, { color: string; label: string }>;
+		sortedKeys: string[];
+		fallbackStyle: { color: string; label: string };
+	} {
+		const styleMap: Record<string, { color: string; label: string }> = {};
+		this.settings.colorMap.forEach((item) => {
+			const key = item.letter.trim().toUpperCase();
+			if (key) {
+				styleMap[key] = {
+					color: sanitizeHexColor(item.color),
+					label: item.label.trim() || key
+				};
+			}
+		});
+
+		const sortedKeys = Object.keys(styleMap).sort((a, b) => b.length - a.length);
+		const fallbackStyle = styleMap['H'] || { color: '#d38400', label: 'Highlight' };
+		return { styleMap, sortedKeys, fallbackStyle };
+	}
+
+	private hasExplicitPrefix(
+		rawNote: string,
+		styleMap: Record<string, { color: string; label: string }>,
+		sortedKeys: string[]
+	): boolean {
+		const cleaned = rawNote.trim();
+		if (!cleaned) return false;
+		const upper = cleaned.toUpperCase();
+		for (const key of sortedKeys) {
+			if (!upper.startsWith(key)) continue;
+			const nextChar = cleaned.charAt(key.length);
+			if (
+				cleaned.length === key.length ||
+				nextChar === ':' ||
+				nextChar === '：' ||
+				nextChar === ' ' ||
+				nextChar === '-'
+			) {
+				return Boolean(styleMap[key]);
+			}
+		}
+		return false;
+	}
+
+	private parseNotePrefix(
+		rawNote: string,
+		styleMap: Record<string, { color: string; label: string }>,
+		sortedKeys: string[]
+	): { letter: string; noteContent: string } {
+		const cleaned = rawNote.trim();
+		if (!cleaned) return { letter: 'H', noteContent: '' };
+
+		const upper = cleaned.toUpperCase();
+		for (const key of sortedKeys) {
+			if (!upper.startsWith(key)) continue;
+			const nextChar = cleaned.charAt(key.length);
+			if (
+				cleaned.length === key.length ||
+				nextChar === ':' ||
+				nextChar === '：' ||
+				nextChar === ' ' ||
+				nextChar === '-'
+			) {
+				let content = cleaned.substring(key.length).trim();
+				if (content.startsWith(':') || content.startsWith('：') || content.startsWith('-')) {
+					content = content.substring(1).trim();
+				}
+				return { letter: key, noteContent: content };
+			}
+		}
+
+		return { letter: 'H', noteContent: cleaned };
+	}
+
+	formatSingleHighlight(highlightText: string, rawNote: string): string {
+		const { styleMap, sortedKeys, fallbackStyle } = this.buildStyleMap();
+		const { letter, noteContent } = this.parseNotePrefix(rawNote, styleMap, sortedKeys);
+		const style = styleMap[letter] || fallbackStyle;
+
+		const highlightIcon = this.settings.highlightIcon.trim();
+		const noteIcon = this.settings.noteIcon.trim();
+		const prefix = highlightIcon ? `${highlightIcon} ` : '';
+		const formattedHighlight = formatBlockquoteText(highlightText);
+
+		let labelBadge = '';
+		switch (this.settings.labelStyle) {
+			case 'colored-html':
+				labelBadge = `<span style="color: ${sanitizeHexColor(style.color)}">(${escapeHtml(style.label)})</span>`;
+				break;
+			case 'bold-markdown':
+				labelBadge = `**(${style.label})**`;
+				break;
+			case 'tag': {
+				const tag = sanitizeTag(style.label);
+				labelBadge = tag ? `#${tag}` : `(${style.label})`;
+				break;
+			}
+			case 'plain':
+			default:
+				labelBadge = `(${style.label})`;
+				break;
+		}
+
+		let entry = `> - ${prefix}${labelBadge} ${formattedHighlight}\n`;
+		if (noteContent) {
+			entry += formatNoteLines(noteContent, noteIcon, this.settings.noteStyle);
+		}
+		return entry;
+	}
+
+	renderMarkdown(doc: ParsedDocument): string {
+		const parts: string[] = [];
+
+		if (this.settings.includeFrontmatter) {
+			const fmLines: string[] = ['---', `title: ${yamlQuote(doc.bookTitle)}`];
+			if (doc.author) {
+				fmLines.push(`author: ${yamlQuote(doc.author)}`);
+			}
+			fmLines.push(`source: ${yamlQuote(doc.source)}`);
+			fmLines.push(`imported: ${getTodayDateString()}`);
+			fmLines.push(`highlights: ${doc.highlights.length}`);
+
+			const tags = this.settings.defaultTags
+				.split(',')
+				.map((t) => sanitizeTag(t))
+				.filter((t) => t.length > 0);
+			if (tags.length > 0) {
+				fmLines.push('tags:');
+				tags.forEach((t) => fmLines.push(`  - ${t}`));
+			}
+			fmLines.push('---', '');
+			parts.push(fmLines.join('\n'));
+		}
+
+		const notesHeading = this.settings.notesHeading.trim();
+		if (notesHeading) {
+			parts.push(`## ${notesHeading}\n`);
+		}
+
+		const calloutType = sanitizeCalloutType(this.settings.calloutType);
+		const foldMarker =
+			this.settings.calloutFold === 'open' ? '+' : this.settings.calloutFold === 'closed' ? '-' : '';
+
+		const chapterGroups: Array<{ chapter: string; items: ParsedHighlight[] }> = [];
+		for (const item of doc.highlights) {
+			const chapterName = item.chapter.trim();
+			const lastGroup = chapterGroups[chapterGroups.length - 1];
+			if (lastGroup && lastGroup.chapter === chapterName) {
+				lastGroup.items.push(item);
+			} else {
+				chapterGroups.push({ chapter: chapterName, items: [item] });
+			}
+		}
+
+		for (const group of chapterGroups) {
+			if (group.items.length === 0) continue;
+			const title = group.chapter || 'Highlights';
+			let section = '';
+			if (group.chapter) {
+				section += `\n### ${title}\n`;
+			} else {
+				section += '\n';
+			}
+			section += `> [!${calloutType}]${foldMarker} ${title}\n`;
+			for (const item of group.items) {
+				section += this.formatSingleHighlight(item.text, item.note);
+			}
+			parts.push(section);
+		}
+
+		const reviewHeading = this.settings.reviewHeading.trim();
+		if (reviewHeading) {
+			parts.push(`\n## ${reviewHeading}\n`);
+		}
+
+		return parts.join('');
+	}
+}
+
+class TransformationModal extends Modal {
+	callback: (files: Array<{ content: string; name: string }>) => void;
+	selectedFiles: File[] = [];
+
+	constructor(app: App, callback: (files: Array<{ content: string; name: string }>) => void) {
+		super(app);
+		this.callback = callback;
+	}
+
+	onOpen() {
+		const { contentEl } = this;
+		contentEl.empty();
+
+		const container = contentEl.createDiv({ cls: 'kt-modal-container' });
+		container.createEl('h2', { text: 'Kindle Transformation', cls: 'kt-modal-title' });
+		container.createEl('p', {
+			text: 'Supports Kindle (.html / My Clippings.txt), Readest (.md), Thorium Reader (.annotation / .html), Onyx Boox & plain .txt.',
+			cls: 'kt-modal-subtitle'
+		});
+
+		const uploadBox = container.createEl('label', { cls: 'kt-upload-box' });
+		const icon = uploadBox.createSpan({ text: '📖', cls: 'kt-upload-icon' });
+		const labelText = uploadBox.createSpan({
+			text: 'Drop reading export file(s) here or click to browse',
+			cls: 'kt-upload-label'
+		});
+
+		const input = uploadBox.createEl('input', {
+			type: 'file',
+			cls: 'kt-file-input',
+			attr: { accept: '.html,.htm,.txt,.md,.annotation,.json', multiple: 'multiple' }
+		});
+
+		const handleFiles = (fileList: FileList) => {
+			const accepted = Array.from(fileList).filter((f) => /\.(html?|txt|md|annotation|json)$/i.test(f.name));
+			if (accepted.length === 0) {
+				new Notice('Please select valid .html, .htm, .txt, .md, .annotation, or .json export files.');
+				return;
+			}
+			this.selectedFiles = accepted;
+			labelText.setText(
+				accepted.length === 1
+					? `Selected: ${accepted[0].name}`
+					: `Selected ${accepted.length} files: ${accepted.map((f) => f.name).join(', ')}`
+			);
+			uploadBox.addClass('is-selected');
+			icon.addClass('is-selected');
+		};
+
+		input.onchange = () => {
+			if (input.files && input.files.length > 0) {
+				handleFiles(input.files);
+			}
+		};
+
+		uploadBox.ondragover = (e) => {
+			e.preventDefault();
+			uploadBox.addClass('is-dragover');
+		};
+		uploadBox.ondragleave = () => {
+			uploadBox.removeClass('is-dragover');
+		};
+		uploadBox.ondrop = (e) => {
+			e.preventDefault();
+			uploadBox.removeClass('is-dragover');
+			if (e.dataTransfer?.files.length) {
+				handleFiles(e.dataTransfer.files);
+			}
+		};
+
+		const btn = container.createEl('button', {
+			text: 'Transform Now',
+			cls: 'kt-submit-btn'
+		});
+
+		btn.onclick = async () => {
+			if (this.selectedFiles.length === 0) {
+				new Notice('Please select or drop at least one reading export file.');
+				return;
+			}
+
+			try {
+				const loadedFiles = await Promise.all(
+					this.selectedFiles.map(
+						(file) =>
+							new Promise<{ content: string; name: string }>((resolve, reject) => {
+								const reader = new FileReader();
+								reader.onload = (e) => {
+									if (typeof e.target?.result === 'string') {
+										resolve({ content: e.target.result, name: file.name });
+									} else {
+										reject(new Error(`Unable to read ${file.name}`));
+									}
+								};
+								reader.onerror = () => reject(new Error(`Failed reading ${file.name}`));
+								reader.readAsText(file, 'UTF-8');
+							})
+					)
+				);
+				this.callback(loadedFiles);
+				this.close();
+			} catch (err) {
+				new Notice('⚠️ Failed to read one or more selected files.');
+				console.error('[Kindle Transformation]', err);
+			}
+		};
+	}
+
+	onClose() {
+		this.contentEl.empty();
+	}
+}
+
+class KindleTransformationSettingTab extends PluginSettingTab {
+	plugin: KindleTransformationPlugin;
+
+	constructor(app: App, plugin: KindleTransformationPlugin) {
+		super(app, plugin);
+		this.plugin = plugin;
+	}
+
+	display(): void {
+		const { containerEl } = this;
+		containerEl.empty();
+
+		let previewCodeEl: HTMLElement | null = null;
+		const updatePreview = () => {
+			if (!previewCodeEl) return;
+			const calloutType = sanitizeCalloutType(this.plugin.settings.calloutType);
+			const fold =
+				this.plugin.settings.calloutFold === 'open'
+					? '+'
+					: this.plugin.settings.calloutFold === 'closed'
+					? '-'
+					: '';
+			const sample =
+				`> [!${calloutType}]${fold} Chapter 1\n` +
+				this.plugin.formatSingleHighlight(
+					'Typing long notes on e-ink is slow—just tap a single letter like "Q" or "C".',
+					'Q'
+				) +
+				this.plugin.formatSingleHighlight(
+					'Or add a short keyword after the letter for deeper review later.',
+					'L: Core argument to expand in my paper notebook'
+				);
+			previewCodeEl.setText(sample.trim());
+		};
+
+		new Setting(containerEl).setName('Import & File Output').setHeading();
+
+		new Setting(containerEl)
+			.setName('Save folder')
+			.setDesc('Target folder relative to vault root (e.g. Reading/Kindle). Leave blank for vault root.')
+			.addText((text) =>
+				text
+					.setPlaceholder('Reading/Kindle')
+					.setValue(this.plugin.settings.defaultFolder)
+					.onChange(async (val) => {
+						this.plugin.settings.defaultFolder = val;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName('Open imported note automatically')
+			.setDesc('Open the newly created Markdown note right after import.')
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.openAfterImport).onChange(async (val) => {
+					this.plugin.settings.openAfterImport = val;
+					await this.plugin.saveSettings();
+				})
+			);
+
+		new Setting(containerEl)
+			.setName('Split multi-book My Clippings.txt into separate notes')
+			.setDesc('When enabled, importing a multi-book My Clippings.txt creates one Markdown file per book. When disabled, books are grouped as chapters in one note.')
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.splitClippingsByBook).onChange(async (val) => {
+					this.plugin.settings.splitClippingsByBook = val;
+					await this.plugin.saveSettings();
+				})
+			);
+
+		new Setting(containerEl)
+			.setName('Include YAML frontmatter')
+			.setDesc('Add title, author, source, import date, highlight count, and tags as Obsidian Properties.')
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.includeFrontmatter).onChange(async (val) => {
+					this.plugin.settings.includeFrontmatter = val;
+					await this.plugin.saveSettings();
+				})
+			);
+
+		new Setting(containerEl)
+			.setName('Default frontmatter tags')
+			.setDesc('Comma-separated tags added to YAML frontmatter (e.g. reading, highlights).')
+			.addText((text) =>
+				text
+					.setPlaceholder('reading, highlights')
+					.setValue(this.plugin.settings.defaultTags)
+					.onChange(async (val) => {
+						this.plugin.settings.defaultTags = val;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl).setName('Structure & Safe Formatting').setHeading();
+
+		new Setting(containerEl)
+			.setName('Notes section heading')
+			.setDesc('Top-level heading placed at the start of imported notes (leave blank to omit).')
+			.addText((text) =>
+				text
+					.setPlaceholder('Reading Notes')
+					.setValue(this.plugin.settings.notesHeading)
+					.onChange(async (val) => {
+						this.plugin.settings.notesHeading = val;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName('Review section heading')
+			.setDesc('Trailing heading appended at the bottom for your summary/review (leave blank to omit).')
+			.addText((text) =>
+				text
+					.setPlaceholder('Book Review')
+					.setValue(this.plugin.settings.reviewHeading)
+					.onChange(async (val) => {
+						this.plugin.settings.reviewHeading = val;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName('Callout type')
+			.setDesc('Obsidian callout identifier for chapter blocks (e.g. Highlight, quote, note, info).')
+			.addText((text) =>
+				text
+					.setPlaceholder('Highlight')
+					.setValue(this.plugin.settings.calloutType)
+					.onChange(async (val) => {
+						this.plugin.settings.calloutType = sanitizeCalloutType(val);
+						await this.plugin.saveSettings();
+						updatePreview();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName('Callout folding behavior')
+			.setDesc('Choose whether chapter callouts are static, expanded (+), or collapsed (-) by default.')
+			.addDropdown((dd) =>
+				dd
+					.addOption('none', 'Default (not foldable)')
+					.addOption('open', 'Foldable, expanded (+)')
+					.addOption('closed', 'Foldable, collapsed (-)')
+					.setValue(this.plugin.settings.calloutFold)
+					.onChange(async (val) => {
+						this.plugin.settings.calloutFold = val as CalloutFoldMode;
+						await this.plugin.saveSettings();
+						updatePreview();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName('Label rendering style')
+			.setDesc('Choose colored HTML spans or pure Markdown (bold, Obsidian #tag, or plain text).')
+			.addDropdown((dd) =>
+				dd
+					.addOption('colored-html', 'Colored label (HTML span)')
+					.addOption('bold-markdown', 'Bold label (pure Markdown)')
+					.addOption('tag', 'Obsidian #tag (pure Markdown)')
+					.addOption('plain', 'Plain text (pure Markdown)')
+					.setValue(this.plugin.settings.labelStyle)
+					.onChange(async (val) => {
+						this.plugin.settings.labelStyle = val as LabelRenderStyle;
+						await this.plugin.saveSettings();
+						updatePreview();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName('Personal note style')
+			.setDesc('How your personal notes under each highlight are styled (multi-line safe).')
+			.addDropdown((dd) =>
+				dd
+					.addOption('highlight', 'Highlighted (==note==)')
+					.addOption('italic', 'Italic (*note*)')
+					.addOption('bold', 'Bold (**note**)')
+					.addOption('plain', 'Plain text')
+					.setValue(this.plugin.settings.noteStyle)
+					.onChange(async (val) => {
+						this.plugin.settings.noteStyle = val as NoteRenderStyle;
+						await this.plugin.saveSettings();
+						updatePreview();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName('Highlight & note icons')
+			.setDesc('Optional emoji/icon prefixes for highlights and personal notes (leave blank for none).')
+			.addText((text) =>
+				text
+					.setPlaceholder('🟨')
+					.setValue(this.plugin.settings.highlightIcon)
+					.onChange(async (val) => {
+						this.plugin.settings.highlightIcon = val;
+						await this.plugin.saveSettings();
+						updatePreview();
+					})
+			)
+			.addText((text) =>
+				text
+					.setPlaceholder('📝')
+					.setValue(this.plugin.settings.noteIcon)
+					.onChange(async (val) => {
+						this.plugin.settings.noteIcon = val;
+						await this.plugin.saveSettings();
+						updatePreview();
+					})
+			);
+
+		new Setting(containerEl).setName('Shorthand Prefix & Color Mapping').setHeading();
+		containerEl.createEl('p', {
+			text: 'While reading, tap a single letter (e.g. "Q") or prefix + keyword (e.g. "L: Core claim") as a note. Works identically across Kindle HTML, My Clippings.txt, Readest, Thorium Reader, and plain text.',
+			cls: 'setting-item-description'
+		});
+
+		const mapContainer = containerEl.createDiv({ cls: 'kt-color-map' });
+		const drawMap = () => {
+			mapContainer.empty();
+			this.plugin.settings.colorMap.forEach((item, index) => {
+				const row = mapContainer.createDiv({ cls: 'kt-color-row' });
+
+				const letterInput = row.createEl('input', {
+					type: 'text',
+					value: item.letter,
+					cls: 'kt-letter-input',
+					attr: { maxlength: '4', 'aria-label': 'Prefix letters' }
+				});
+				letterInput.onchange = async () => {
+					item.letter = letterInput.value.trim().toUpperCase().slice(0, 4);
+					letterInput.value = item.letter;
+					await this.plugin.saveSettings();
+					updatePreview();
+				};
+
+				const colorInput = row.createEl('input', {
+					type: 'color',
+					value: sanitizeHexColor(item.color),
+					cls: 'kt-color-input',
+					attr: { 'aria-label': 'Label color' }
+				});
+				colorInput.onchange = async () => {
+					item.color = sanitizeHexColor(colorInput.value);
+					await this.plugin.saveSettings();
+					updatePreview();
+				};
+
+				const labelInput = row.createEl('input', {
+					type: 'text',
+					value: item.label,
+					cls: 'kt-label-input',
+					attr: { placeholder: 'Label name' }
+				});
+				labelInput.onchange = async () => {
+					item.label = labelInput.value.trim();
+					await this.plugin.saveSettings();
+					updatePreview();
+				};
+
+				const delBtn = row.createEl('button', { text: 'Delete' });
+				delBtn.onclick = async () => {
+					this.plugin.settings.colorMap.splice(index, 1);
+					await this.plugin.saveSettings();
+					drawMap();
+					updatePreview();
+				};
+			});
+		};
+
+		drawMap();
+
+		new Setting(containerEl)
+			.addButton((btn) =>
+				btn.setButtonText('Add new label').onClick(async () => {
+					this.plugin.settings.colorMap.push({ letter: 'X', color: '#3b82f6', label: 'Custom' });
+					await this.plugin.saveSettings();
+					drawMap();
+					updatePreview();
+				})
+			)
+			.addButton((btn) =>
+				btn.setButtonText('Reset defaults').onClick(async () => {
+					this.plugin.settings.colorMap = cloneColorMap(DEFAULT_COLOR_MAP);
+					await this.plugin.saveSettings();
+					drawMap();
+					updatePreview();
+					new Notice('Color label mapping reset to defaults.');
+				})
+			);
+
+		new Setting(containerEl).setName('Live Markdown Preview').setHeading();
+		const previewBox = containerEl.createDiv({ cls: 'kt-preview-box' });
+		previewCodeEl = previewBox.createEl('pre', { cls: 'kt-preview-code' });
+		updatePreview();
+	}
+}

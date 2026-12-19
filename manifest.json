@@ -1,10 +1,10 @@
 {
 	"id": "kindle-transformation",
 	"name": "Kindle Transformation",
-	"version": "1.1.0",
+	"version": "1.5.0",
 	"minAppVersion": "0.15.0",
-	"description": "Elegantly transform Kindle exported HTML notes into beautifully formatted markdown files.",
+	"description": "Zero-friction shorthand highlight importer for Kindle (HTML & My Clippings.txt), Readest, Thorium Reader, and Onyx Boox.",
 	"author": "Tj",
-	"authorUrl": "",
+	"authorUrl": "https://github.com/Tristan0929",
 	"isDesktopOnly": false
 }
