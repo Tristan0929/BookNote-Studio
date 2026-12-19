@@ -11,8 +11,11 @@ type LabelRenderStyle = 'colored-html' | 'bold-markdown' | 'tag' | 'plain';
 type NoteRenderStyle = 'highlight' | 'italic' | 'bold' | 'plain';
 type HighlightNumberingMode = 'none' | 'sequential' | 'by-label';
 type NativeColorKey = 'yellow' | 'pink' | 'blue' | 'orange';
+type PluginLanguage = 'auto' | 'en' | 'zh' | 'es' | 'ja' | 'fr' | 'de';
+type ResolvedLanguage = 'en' | 'zh' | 'es' | 'ja' | 'fr' | 'de';
 
 interface KindleTransformationSettings {
+	language: PluginLanguage;
 	defaultFolder: string;
 	openAfterImport: boolean;
 	updateExistingNotes: boolean;
@@ -69,6 +72,7 @@ const DEFAULT_NATIVE_COLOR_MAP: Record<NativeColorKey, string> = {
 };
 
 const DEFAULT_SETTINGS: KindleTransformationSettings = {
+	language: 'auto',
 	defaultFolder: '',
 	openAfterImport: true,
 	updateExistingNotes: true,
@@ -93,6 +97,7 @@ const VALID_CALLOUT_FOLDS: CalloutFoldMode[] = ['none', 'open', 'closed'];
 const VALID_LABEL_STYLES: LabelRenderStyle[] = ['colored-html', 'bold-markdown', 'tag', 'plain'];
 const VALID_NOTE_STYLES: NoteRenderStyle[] = ['highlight', 'italic', 'bold', 'plain'];
 const VALID_NUMBERING_MODES: HighlightNumberingMode[] = ['none', 'sequential', 'by-label'];
+const VALID_LANGUAGES: PluginLanguage[] = ['auto', 'en', 'zh', 'es', 'ja', 'fr', 'de'];
 const NATIVE_COLOR_KEYS: NativeColorKey[] = ['yellow', 'pink', 'blue', 'orange'];
 
 const HIGHLIGHT_KEYWORDS = [
@@ -414,6 +419,7 @@ export default class KindleTransformationPlugin extends Plugin {
 		};
 
 		this.settings = {
+			language: VALID_LANGUAGES.includes(saved?.language) ? saved.language : DEFAULT_SETTINGS.language,
 			defaultFolder: typeof saved?.defaultFolder === 'string' ? saved.defaultFolder : DEFAULT_SETTINGS.defaultFolder,
 			openAfterImport: typeof saved?.openAfterImport === 'boolean' ? saved.openAfterImport : DEFAULT_SETTINGS.openAfterImport,
 			updateExistingNotes:
@@ -541,8 +547,12 @@ export default class KindleTransformationPlugin extends Plugin {
 		return { merged, added: newHighlights.length, skipped };
 	}
 
+	getStrings(): TranslationStrings {
+		return I18N[resolveLanguage(this.settings.language)];
+	}
+
 	openFilePicker() {
-		new TransformationModal(this.app, async (files: Array<{ content: string; name: string }>) => {
+		new TransformationModal(this.app, this.getStrings(), async (files: Array<{ content: string; name: string }>) => {
 			let createdNoteCount = 0;
 			let updatedNoteCount = 0;
 			let totalAdded = 0;
@@ -1558,30 +1568,650 @@ export default class KindleTransformationPlugin extends Plugin {
 	}
 }
 
+interface TranslationStrings {
+	languageName: string;
+	languageDesc: string;
+	languageAuto: string;
+	guideSummary: string;
+	guideIntro: string;
+	guideBullets: string[];
+	guideV2Tip: string;
+	modalSubtitle: string;
+	modalDropLabel: string;
+	modalInvalidFile: string;
+	modalSelectedOne: string;
+	modalSelectedMany: string;
+	modalButton: string;
+	modalNoFile: string;
+	modalReadError: string;
+	secImport: string;
+	saveFolderName: string;
+	saveFolderDesc: string;
+	updateExistingName: string;
+	updateExistingDesc: string;
+	openAfterName: string;
+	openAfterDesc: string;
+	splitClippingsName: string;
+	splitClippingsDesc: string;
+	frontmatterName: string;
+	frontmatterDesc: string;
+	defaultTagsName: string;
+	defaultTagsDesc: string;
+	secStructure: string;
+	notesHeadingName: string;
+	notesHeadingDesc: string;
+	reviewHeadingName: string;
+	reviewHeadingDesc: string;
+	calloutTypeName: string;
+	calloutTypeDesc: string;
+	calloutFoldName: string;
+	calloutFoldDesc: string;
+	foldNone: string;
+	foldOpen: string;
+	foldClosed: string;
+	numberingName: string;
+	numberingDesc: string;
+	numNone: string;
+	numSeq: string;
+	numByLabel: string;
+	labelStyleName: string;
+	labelStyleDesc: string;
+	labelColored: string;
+	labelBold: string;
+	labelTag: string;
+	labelPlain: string;
+	noteStyleName: string;
+	noteStyleDesc: string;
+	noteHighlight: string;
+	noteItalic: string;
+	noteBold: string;
+	notePlain: string;
+	iconsName: string;
+	iconsDesc: string;
+	secPrefix: string;
+	prefixDesc: string;
+	prefixPlaceholder: string;
+	labelPlaceholder: string;
+	deleteBtn: string;
+	addLabelBtn: string;
+	resetBtn: string;
+	resetNotice: string;
+	nativeColorName: string;
+	nativeColorDesc: string;
+	colorYellow: string;
+	colorPink: string;
+	colorBlue: string;
+	colorOrange: string;
+	secPreview: string;
+	previewSample1: string;
+	previewSample2: string;
+	previewSample3: string;
+	previewNote3: string;
+}
+
+function resolveLanguage(pref: PluginLanguage): ResolvedLanguage {
+	if (pref !== 'auto') return pref;
+	let locale = 'en';
+	try {
+		if (typeof window !== 'undefined' && window.localStorage) {
+			const obsLang = window.localStorage.getItem('language');
+			if (obsLang) locale = obsLang;
+		}
+		if (locale === 'en' && typeof navigator !== 'undefined' && navigator.language) {
+			locale = navigator.language;
+		}
+	} catch {
+		locale = 'en';
+	}
+	const lower = locale.toLowerCase();
+	if (lower.startsWith('zh')) return 'zh';
+	if (lower.startsWith('es')) return 'es';
+	if (lower.startsWith('ja')) return 'ja';
+	if (lower.startsWith('fr')) return 'fr';
+	if (lower.startsWith('de')) return 'de';
+	return 'en';
+}
+
+const I18N: Record<ResolvedLanguage, TranslationStrings> = {
+	en: {
+		languageName: 'Language',
+		languageDesc: 'Choose the display language for plugin settings and import dialogs.',
+		languageAuto: 'Auto (Follow Obsidian)',
+		guideSummary: '📘 Quick Guidebook — How to use Kindle Transformation',
+		guideIntro: 'Built for zero-friction reading on e-ink devices (Kindle, Readest, Thorium Reader, Onyx Boox) and plain text:',
+		guideBullets: [
+			'1. Tag while reading: Type a single letter (e.g. "Q", "L"), a Chinese/custom word (e.g. "疑问"), or just highlight with Kindle colors—no slow typing needed.',
+			'2. Import & Sync: Click the book icon in the left ribbon and drop your .html, My Clippings.txt, .md, .annotation, or .txt export.',
+			'3. Incremental Updates: Re-importing the same book only appends new highlights before your Book Review without overwriting manual edits.',
+			'4. Label Styles: Choose Colored HTML spans for visual scanning, or Bold / #tag / Plain text for 100% pure Markdown.'
+		],
+		guideV2Tip: '💡 Preparing for v2.0.0: If you plan to auto-match handwritten paper notebooks or external notes (Word/Markdown/TXT/Notes) in v2.0.0, turn on "Highlight numbering" below so every highlight gets a stable anchor ID.',
+		modalSubtitle: 'Supports Kindle (.html / My Clippings.txt), Readest (.md), Thorium Reader (.annotation / .html), Onyx Boox & plain .txt.',
+		modalDropLabel: 'Drop reading export file(s) here or click to browse',
+		modalInvalidFile: 'Please select valid .html, .htm, .txt, .md, .annotation, or .json export files.',
+		modalSelectedOne: 'Selected: ',
+		modalSelectedMany: 'Selected files: ',
+		modalButton: 'Transform Now',
+		modalNoFile: 'Please select or drop at least one reading export file.',
+		modalReadError: '⚠️ Failed to read one or more selected files.',
+		secImport: 'Import & File Output',
+		saveFolderName: 'Save folder',
+		saveFolderDesc: 'Target folder relative to vault root (e.g. Reading/Kindle). Leave blank for vault root.',
+		updateExistingName: 'Update existing notes incrementally (skip duplicates)',
+		updateExistingDesc: 'When a book note already exists, append only new highlights before your Book Review section instead of creating a duplicate file.',
+		openAfterName: 'Open imported note automatically',
+		openAfterDesc: 'Open the newly created or updated Markdown note right after import.',
+		splitClippingsName: 'Split multi-book My Clippings.txt into separate notes',
+		splitClippingsDesc: 'When enabled, creates one Markdown file per book. When disabled, groups books as chapters in one note.',
+		frontmatterName: 'Include YAML frontmatter',
+		frontmatterDesc: 'Add title, author, source, import date, highlight count, and tags as Obsidian Properties.',
+		defaultTagsName: 'Default frontmatter tags',
+		defaultTagsDesc: 'Comma-separated tags added to YAML frontmatter (e.g. reading, highlights).',
+		secStructure: 'Structure & Safe Formatting',
+		notesHeadingName: 'Notes section heading',
+		notesHeadingDesc: 'Top-level heading placed at the start of imported notes (leave blank to omit).',
+		reviewHeadingName: 'Review section heading',
+		reviewHeadingDesc: 'Trailing heading appended at the bottom for your summary/review (leave blank to omit).',
+		calloutTypeName: 'Callout type',
+		calloutTypeDesc: 'Obsidian callout identifier for chapter blocks (e.g. Highlight, quote, note, info).',
+		calloutFoldName: 'Callout folding behavior',
+		calloutFoldDesc: 'Choose whether chapter callouts are static, expanded (+), or collapsed (-) by default.',
+		foldNone: 'Default (not foldable)',
+		foldOpen: 'Foldable, expanded (+)',
+		foldClosed: 'Foldable, collapsed (-)',
+		numberingName: 'Highlight numbering (recommended for v2.0.0 note matching)',
+		numberingDesc: 'Add a unique index badge to each highlight. Recommended if you plan to auto-match handwritten or external notes in upcoming v2.0.0.',
+		numNone: 'Off',
+		numSeq: 'Sequential (`[#1]`, `[#2]`, ...)',
+		numByLabel: 'By prefix (`[Q1]`, `[L1]`, ...)',
+		labelStyleName: 'Label rendering style',
+		labelStyleDesc: 'Choose colored HTML spans or pure Markdown (bold, Obsidian #tag, or plain text).',
+		labelColored: 'Colored label (HTML span)',
+		labelBold: 'Bold label (pure Markdown)',
+		labelTag: 'Obsidian #tag (pure Markdown)',
+		labelPlain: 'Plain text (pure Markdown)',
+		noteStyleName: 'Personal note style',
+		noteStyleDesc: 'How your personal notes under each highlight are styled (multi-line safe).',
+		noteHighlight: 'Highlighted (==note==)',
+		noteItalic: 'Italic (*note*)',
+		noteBold: 'Bold (**note**)',
+		notePlain: 'Plain text',
+		iconsName: 'Highlight & note icons',
+		iconsDesc: 'Optional emoji/icon prefixes for highlights and personal notes (leave blank for none).',
+		secPrefix: 'Custom Prefix & Color Mapping',
+		prefixDesc: 'Use single letters (e.g. "Q"), multi-letter codes (e.g. "TODO"), Chinese/custom words (e.g. "疑问"), or emojis as prefixes. Works identically across all supported formats.',
+		prefixPlaceholder: 'Q / 疑问',
+		labelPlaceholder: 'Label name',
+		deleteBtn: 'Delete',
+		addLabelBtn: 'Add new label',
+		resetBtn: 'Reset defaults',
+		resetNotice: 'Prefix and color mappings reset to defaults.',
+		nativeColorName: 'Use native reader highlight colors as fallback',
+		nativeColorDesc: 'When no custom prefix is written in a note, map Kindle/Thorium native highlight colors (Yellow, Pink, Blue, Orange) to a prefix above.',
+		colorYellow: '🟨 Yellow →',
+		colorPink: '🩷 Pink →',
+		colorBlue: '🟦 Blue →',
+		colorOrange: '🟧 Orange →',
+		secPreview: 'Live Markdown Preview',
+		previewSample1: 'Typing long notes on e-ink is slow—just tap a letter like "Q" or a keyword like "疑问".',
+		previewSample2: 'Or highlight in Pink on Kindle without typing anything to trigger native color mapping.',
+		previewSample3: 'Add a short keyword after your prefix for deeper review in your paper notebook.',
+		previewNote3: 'L: Core argument to expand later'
+	},
+	zh: {
+		languageName: '语言 / Language',
+		languageDesc: '切换插件设置面板与导入弹窗的显示语言（立即生效）。',
+		languageAuto: '自动（跟随 Obsidian 语言）',
+		guideSummary: '📘 使用指南 — 快速上手 Kindle Transformation',
+		guideIntro: '专为墨水屏低摩擦阅读（Kindle、Readest、Thorium Reader、文石 Boox）与纯文本笔记打造：',
+		guideBullets: [
+			'1. 阅读时轻打标：在 Kindle 批注里只需敲一个字母（如 Q、L）、自定义中文词（如“疑问”），或直接用 Kindle 原生 4 色高亮即可分类。',
+			'2. 一键导入：点击左侧栏书本图标，拖入 .html、My Clippings.txt、.md、.annotation 或 .txt 文件即可自动生成结构化笔记。',
+			'3. 增量同步不丢书评：同一本书读完再导时，只把新高亮追加到「书评区」之前，自动跳过重复高亮，绝不覆盖你手写的内容。',
+			'4. 标签样式按需选：彩色 HTML 适合快速扫读；加粗 / #标签 / 纯文本则是 100% 纯 Markdown，迁移更清爽。'
+		],
+		guideV2Tip: '💡 v2.0.0 提前准备建议：如果你计划在接下来的 v2.0.0 中导入纸质手写笔记或 Word/Markdown/TXT/备忘录并自动按序号回填，强烈建议先开启下方的「高亮序号锚点」，让每条高亮自带唯一编号。',
+		modalSubtitle: '支持 Kindle（.html / My Clippings.txt）、Readest（.md）、Thorium Reader（.annotation / .html）、文石 Boox 与纯文本 .txt。',
+		modalDropLabel: '将阅读导出文件拖到这里，或点击选择文件',
+		modalInvalidFile: '请选择有效的 .html、.htm、.txt、.md、.annotation 或 .json 导出文件。',
+		modalSelectedOne: '已选择：',
+		modalSelectedMany: '已选择多个文件：',
+		modalButton: '立即转换导入',
+		modalNoFile: '请先选择或拖入至少一个阅读导出文件。',
+		modalReadError: '⚠️ 读取所选文件失败。',
+		secImport: '导入与文件输出',
+		saveFolderName: '保存文件夹',
+		saveFolderDesc: '相对于笔记库根目录的保存路径（例如 Reading/Kindle），留空则保存在根目录。',
+		updateExistingName: '增量更新已有笔记（自动去重）',
+		updateExistingDesc: '开启后，若同名书笔记已存在，仅在「书评标题」之前追加新增高亮，自动跳过重复项，不新建副本。',
+		openAfterName: '导入后自动打开笔记',
+		openAfterDesc: '导入或增量更新完成后，自动在编辑区打开该 Markdown 笔记。',
+		splitClippingsName: '将多本书的 My Clippings.txt 拆分为独立文件',
+		splitClippingsDesc: '开启后每本书生成单独的 Markdown 文件；关闭则合并为一份笔记并按书名分章节。',
+		frontmatterName: '生成 YAML 属性（Frontmatter）',
+		frontmatterDesc: '自动写入书名、作者、来源、导入日期、高亮总数与标签，方便 Obsidian Properties 和 Dataview 检索。',
+		defaultTagsName: '默认属性标签',
+		defaultTagsDesc: '用英文逗号分隔的默认标签（例如 reading, highlights）。',
+		secStructure: '排版结构与安全格式化',
+		notesHeadingName: '正文笔记标题',
+		notesHeadingDesc: '放在笔记开头的二级标题（例如 Reading Notes 或 读书笔记），留空则省略。',
+		reviewHeadingName: '书评 / 复盘区标题',
+		reviewHeadingDesc: '放在笔记末尾的二级标题（增量更新会自动把新高亮插在此标题之前），留空则省略。',
+		calloutTypeName: 'Callout 卡片类型',
+		calloutTypeDesc: '章节卡片使用的 Obsidian Callout 标识（如 Highlight、quote、note、info）。',
+		calloutFoldName: 'Callout 折叠行为',
+		calloutFoldDesc: '控制章节卡片默认是固定展开、可折叠默认展开 (+)，还是可折叠默认收起 (-)。',
+		foldNone: '默认（不可折叠）',
+		foldOpen: '可折叠，默认展开 (+)',
+		foldClosed: '可折叠，默认收起 (-)',
+		numberingName: '高亮序号锚点（推荐为 v2.0.0 笔记整理开启）',
+		numberingDesc: '为每条高亮生成唯一编号。如果你打算在 v2.0.0 中自动对应手写/Word/备忘录笔记，建议现在就开启。',
+		numNone: '关闭',
+		numSeq: '全局顺序编号（`[#1]`、`[#2]`...）',
+		numByLabel: '按前缀分类编号（`[Q1]`、`[L1]`...）',
+		labelStyleName: '标签渲染样式',
+		labelStyleDesc: '选择彩色 HTML 标签，或纯 Markdown 样式（加粗、Obsidian #标签、纯文本）。',
+		labelColored: '彩色标签（HTML span，视觉区分最明显）',
+		labelBold: '加粗标签（纯 Markdown）',
+		labelTag: 'Obsidian #标签（纯 Markdown，支持标签检索）',
+		labelPlain: '纯文本标签（纯 Markdown，最简洁）',
+		noteStyleName: '个人批注样式',
+		noteStyleDesc: '高亮下方你自己的想法/笔记的显示样式（多行批注也完全安全）。',
+		noteHighlight: '高亮底色 (==笔记==)',
+		noteItalic: '斜体 (*笔记*)',
+		noteBold: '加粗 (**笔记**)',
+		notePlain: '纯文本',
+		iconsName: '高亮与批注图标',
+		iconsDesc: '可选的高亮前缀图标和批注前缀图标（留空则不显示图标）。',
+		secPrefix: '自定义前缀与颜色映射',
+		prefixDesc: '支持单字母（如 Q）、多字母（如 TODO）、中文关键词（如 疑问、核心）或 Emoji 作为批注前缀。所有导入格式通用。',
+		prefixPlaceholder: 'Q / 疑问',
+		labelPlaceholder: '标签名称',
+		deleteBtn: '删除',
+		addLabelBtn: '新增标签规则',
+		resetBtn: '恢复默认',
+		resetNotice: '前缀与颜色映射已恢复默认设置。',
+		nativeColorName: '启用阅读器原生高亮颜色兜底映射',
+		nativeColorDesc: '当高亮没有写任何自定义前缀时，自动将 Kindle / Thorium 的原生颜色（黄/粉/蓝/橙）映射到上方对应前缀。',
+		colorYellow: '🟨 黄色 →',
+		colorPink: '🩷 粉色 →',
+		colorBlue: '🟦 蓝色 →',
+		colorOrange: '🟧 橙色 →',
+		secPreview: 'Markdown 实时预览',
+		previewSample1: '在墨水屏上打长笔记太慢，只需敲一个字母（如 Q）或中文词（如“疑问”）即可完成分类。',
+		previewSample2: '或者在 Kindle 上直接用粉色高亮、不打字，也能自动按原生颜色归类。',
+		previewSample3: '也可以在前缀后写几个关键词，方便之后在本子上深度展开。',
+		previewNote3: 'L: 核心论点，回头在纸质本展开'
+	},
+	es: {
+		languageName: 'Idioma / Language',
+		languageDesc: 'Elige el idioma de la interfaz para los ajustes y la ventana de importación.',
+		languageAuto: 'Automático (seguir a Obsidian)',
+		guideSummary: '📘 Guía rápida — Cómo usar Kindle Transformation',
+		guideIntro: 'Diseñado para lectura sin fricción en lectores e-ink (Kindle, Readest, Thorium Reader, Onyx Boox) y texto plano:',
+		guideBullets: [
+			'1. Etiqueta al leer: Escribe una letra (ej. "Q", "L"), una palabra personalizada o usa los colores nativos de Kindle.',
+			'2. Importar y sincronizar: Haz clic en el icono del libro y arrastra tu archivo .html, My Clippings.txt, .md, .annotation o .txt.',
+			'3. Sincronización incremental: Al reimportar el mismo libro solo se añaden subrayados nuevos antes de tu reseña sin borrar tus ediciones.',
+			'4. Estilos de etiqueta: Elige etiquetas HTML en color o Markdown puro (negrita, #etiqueta o texto plano).'
+		],
+		guideV2Tip: '💡 Consejo para v2.0.0: Si planeas emparejar notas manuscritas o externas (Word/Markdown/TXT) automáticamente en v2.0.0, activa "Numeración de subrayados" abajo.',
+		modalSubtitle: 'Compatible con Kindle (.html / My Clippings.txt), Readest (.md), Thorium Reader (.annotation / .html), Onyx Boox y .txt.',
+		modalDropLabel: 'Arrastra tus archivos de lectura aquí o haz clic para explorar',
+		modalInvalidFile: 'Selecciona archivos válidos .html, .htm, .txt, .md, .annotation o .json.',
+		modalSelectedOne: 'Seleccionado: ',
+		modalSelectedMany: 'Archivos seleccionados: ',
+		modalButton: 'Transformar ahora',
+		modalNoFile: 'Selecciona o arrastra al menos un archivo de exportación.',
+		modalReadError: '⚠️ Error al leer uno o más archivos seleccionados.',
+		secImport: 'Importación y salida de archivos',
+		saveFolderName: 'Carpeta de destino',
+		saveFolderDesc: 'Carpeta relativa a la raíz de la bóveda (ej. Lecturas/Kindle). Déjalo vacío para la raíz.',
+		updateExistingName: 'Actualizar notas existentes de forma incremental (omitir duplicados)',
+		updateExistingDesc: 'Si la nota ya existe, añade solo subrayados nuevos antes de la sección de reseña en lugar de duplicar el archivo.',
+		openAfterName: 'Abrir nota automáticamente tras importar',
+		openAfterDesc: 'Abre la nota Markdown creada o actualizada inmediatamente después de importar.',
+		splitClippingsName: 'Dividir My Clippings.txt por libro en notas separadas',
+		splitClippingsDesc: 'Activado: crea una nota por libro. Desactivado: agrupa los libros como capítulos en una sola nota.',
+		frontmatterName: 'Incluir propiedades YAML (frontmatter)',
+		frontmatterDesc: 'Añade título, autor, fuente, fecha, número de subrayados y etiquetas como Propiedades de Obsidian.',
+		defaultTagsName: 'Etiquetas YAML por defecto',
+		defaultTagsDesc: 'Etiquetas separadas por comas (ej. reading, highlights).',
+		secStructure: 'Estructura y formato seguro',
+		notesHeadingName: 'Encabezado de notas',
+		notesHeadingDesc: 'Encabezado inicial de la nota (déjalo vacío para omitir).',
+		reviewHeadingName: 'Encabezado de reseña',
+		reviewHeadingDesc: 'Encabezado final para tu resumen o reseña (déjalo vacío para omitir).',
+		calloutTypeName: 'Tipo de Callout',
+		calloutTypeDesc: 'Identificador del Callout de Obsidian para cada capítulo (ej. Highlight, quote, note).',
+		calloutFoldName: 'Plegado de Callout',
+		calloutFoldDesc: 'Elige si los bloques son estáticos, expandidos (+) o contraídos (-) por defecto.',
+		foldNone: 'Por defecto (no plegable)',
+		foldOpen: 'Plegable, expandido (+)',
+		foldClosed: 'Plegable, contraído (-)',
+		numberingName: 'Numeración de subrayados (recomendado para v2.0.0)',
+		numberingDesc: 'Añade un identificador único a cada subrayado. Recomendado si planeas vincular notas manuscritas o externas en v2.0.0.',
+		numNone: 'Desactivado',
+		numSeq: 'Secuencial (`[#1]`, `[#2]`, ...)',
+		numByLabel: 'Por prefijo (`[Q1]`, `[L1]`, ...)',
+		labelStyleName: 'Estilo de etiqueta',
+		labelStyleDesc: 'Elige etiquetas HTML con color o Markdown puro (negrita, #etiqueta o texto plano).',
+		labelColored: 'Etiqueta en color (HTML span)',
+		labelBold: 'Etiqueta en negrita (Markdown puro)',
+		labelTag: '#etiqueta de Obsidian (Markdown puro)',
+		labelPlain: 'Texto plano (Markdown puro)',
+		noteStyleName: 'Estilo de nota personal',
+		noteStyleDesc: 'Cómo se muestran tus notas debajo de cada subrayado.',
+		noteHighlight: 'Resaltado (==nota==)',
+		noteItalic: 'Cursiva (*nota*)',
+		noteBold: 'Negrita (**nota**)',
+		notePlain: 'Texto plano',
+		iconsName: 'Iconos de subrayado y nota',
+		iconsDesc: 'Emojis o iconos opcionales al inicio de cada subrayado y nota.',
+		secPrefix: 'Prefijos personalizados y mapa de colores',
+		prefixDesc: 'Usa letras (ej. "Q"), palabras clave (ej. "TODO") o emojis como prefijos. Funciona igual en todos los formatos.',
+		prefixPlaceholder: 'Q / Idea',
+		labelPlaceholder: 'Nombre de etiqueta',
+		deleteBtn: 'Eliminar',
+		addLabelBtn: 'Añadir etiqueta',
+		resetBtn: 'Restablecer',
+		resetNotice: 'Mapa de prefijos y colores restablecido.',
+		nativeColorName: 'Usar colores nativos del lector como respaldo',
+		nativeColorDesc: 'Si no escribes un prefijo, asigna automáticamente los colores nativos de Kindle/Thorium (amarillo, rosa, azul, naranja).',
+		colorYellow: '🟨 Amarillo →',
+		colorPink: '🩷 Rosa →',
+		colorBlue: '🟦 Azul →',
+		colorOrange: '🟧 Naranja →',
+		secPreview: 'Vista previa de Markdown en vivo',
+		previewSample1: 'Escribir en tinta electrónica es lento: basta con una letra como "Q".',
+		previewSample2: 'O subraya en rosa en Kindle sin escribir nada para aplicar el color nativo.',
+		previewSample3: 'Añade una palabra clave breve para desarrollarla luego en tu cuaderno.',
+		previewNote3: 'L: Argumento central para ampliar luego'
+	},
+	ja: {
+		languageName: '言語 / Language',
+		languageDesc: '設定画面とインポート画面の表示言語を選択します。',
+		languageAuto: '自動（Obsidian に合わせる）',
+		guideSummary: '📘 クイックガイド — Kindle Transformation の使い方',
+		guideIntro: 'Kindle・Readest・Thorium Reader・Onyx Boox 向けの高速ハイライト整理ツール：',
+		guideBullets: [
+			'1. 読書中に簡単タグ付け：1文字（Q、L など）や任意のキーワード、または Kindle 標準の4色ハイライトで自動分類。',
+			'2. ドラッグ＆ドロップで変換：左リボンの本アイコンから .html / My Clippings.txt / .md / .annotation / .txt を読み込み。',
+			'3. 差分インポート：同じ本を再読み込みしても重複を除外し、感想欄の手前に新規ハイライトのみ追記します。',
+			'4. ラベル形式：カラー HTML または純粋な Markdown（太字・#タグ・プレーン）を選択可能。'
+		],
+		guideV2Tip: '💡 v2.0.0 への準備：今後の v2.0.0 で手書きノートや外部メモ（Word/Markdown/TXT）を番号で自動照合する予定なら、下の「ハイライト番号」をオンにしておくことをおすすめします。',
+		modalSubtitle: 'Kindle (.html / My Clippings.txt)、Readest (.md)、Thorium Reader (.annotation / .html)、Onyx Boox、.txt に対応。',
+		modalDropLabel: 'エクスポートファイルをここにドロップ、またはクリックして選択',
+		modalInvalidFile: '有効な .html / .htm / .txt / .md / .annotation / .json ファイルを選択してください。',
+		modalSelectedOne: '選択済み：',
+		modalSelectedMany: '選択ファイル：',
+		modalButton: '変換してインポート',
+		modalNoFile: '少なくとも1つのファイルを選択してください。',
+		modalReadError: '⚠️ ファイルの読み込みに失敗しました。',
+		secImport: 'インポートとファイル出力',
+		saveFolderName: '保存先フォルダ',
+		saveFolderDesc: '保管庫ルートからの相対パス（例: Reading/Kindle）。空欄でルートに保存。',
+		updateExistingName: '既存ノートを差分更新（重複をスキップ）',
+		updateExistingDesc: '同名ノートがある場合、感想セクションの手前に新規ハイライトのみ追記します。',
+		openAfterName: 'インポート後に自動で開く',
+		openAfterDesc: '作成・更新した Markdown ノートをすぐに開きます。',
+		splitClippingsName: 'My Clippings.txt を本ごとに分割',
+		splitClippingsDesc: 'オンで1冊1ファイル作成。オフで1ファイルに章としてまとめます。',
+		frontmatterName: 'YAML フロントマターを含める',
+		frontmatterDesc: 'タイトル・著者・出典・日付・ハイライト数・タグを Properties として追加します。',
+		defaultTagsName: 'デフォルトタグ',
+		defaultTagsDesc: 'カンマ区切りのタグ（例: reading, highlights）。',
+		secStructure: '構造とフォーマット',
+		notesHeadingName: 'ノート見出し',
+		notesHeadingDesc: 'ノート先頭の見出し（空欄で省略）。',
+		reviewHeadingName: 'レビュー見出し',
+		reviewHeadingDesc: 'ノート末尾のまとめ見出し（空欄で省略）。',
+		calloutTypeName: 'Callout タイプ',
+		calloutTypeDesc: '章ブロックに使う Obsidian Callout 名（例: Highlight, quote, note）。',
+		calloutFoldName: 'Callout 折りたたみ',
+		calloutFoldDesc: 'デフォルトの開閉状態を選択します。',
+		foldNone: '標準（折りたたみなし）',
+		foldOpen: '折りたたみ可・展開 (+)',
+		foldClosed: '折りたたみ可・格納 (-)',
+		numberingName: 'ハイライト番号（v2.0.0 の自動照合におすすめ）',
+		numberingDesc: '各ハイライトに一意の番号を付与します。v2.0.0 で手書き・外部メモを自動紐付けする予定がある場合に有効にしてください。',
+		numNone: 'オフ',
+		numSeq: '通し番号 (`[#1]`, `[#2]`, ...)',
+		numByLabel: 'プレフィックス別 (`[Q1]`, `[L1]`, ...)',
+		labelStyleName: 'ラベル表示形式',
+		labelStyleDesc: 'カラー HTML または純粋な Markdown を選択します。',
+		labelColored: 'カラーラベル (HTML span)',
+		labelBold: '太字ラベル (純 Markdown)',
+		labelTag: 'Obsidian #タグ (純 Markdown)',
+		labelPlain: 'プレーンテキスト (純 Markdown)',
+		noteStyleName: 'メモのスタイル',
+		noteStyleDesc: 'ハイライト下の個人メモの装飾形式。',
+		noteHighlight: 'ハイライト (==メモ==)',
+		noteItalic: '斜体 (*メモ*)',
+		noteBold: '太字 (**メモ**)',
+		notePlain: 'プレーンテキスト',
+		iconsName: 'ハイライト・メモアイコン',
+		iconsDesc: '任意の絵文字プレフィックス（空欄で非表示）。',
+		secPrefix: 'カスタムプレフィックスと配色',
+		prefixDesc: '1文字（Q）、単語（TODO）、日本語キーワード、絵文字をプレフィックスに設定できます。',
+		prefixPlaceholder: 'Q / 疑問',
+		labelPlaceholder: 'ラベル名',
+		deleteBtn: '削除',
+		addLabelBtn: 'ルールを追加',
+		resetBtn: '初期化',
+		resetNotice: 'プレフィックスと配色を初期化しました。',
+		nativeColorName: 'リーダー標準色をフォールバックに使用',
+		nativeColorDesc: 'プレフィックス未入力時、Kindle/Thorium のハイライト色（黄・ピンク・青・オレンジ）で自動分類します。',
+		colorYellow: '🟨 黄色 →',
+		colorPink: '🩷 ピンク →',
+		colorBlue: '🟦 青 →',
+		colorOrange: '🟧 オレンジ →',
+		secPreview: 'Markdown ライブプレビュー',
+		previewSample1: 'E-ink での長文入力は大変なので、Q などの1文字だけで分類できます。',
+		previewSample2: '文字を打たずピンクでハイライトするだけでも標準色マッピングが機能します。',
+		previewSample3: '短いキーワードを添えて後で紙ノートに深掘りすることもできます。',
+		previewNote3: 'L: 後で詳しく整理する要点'
+	},
+	fr: {
+		languageName: 'Langue / Language',
+		languageDesc: 'Choisissez la langue d’affichage des paramètres et de la fenêtre d’import.',
+		languageAuto: 'Automatique (suivre Obsidian)',
+		guideSummary: '📘 Guide rapide — Utiliser Kindle Transformation',
+		guideIntro: 'Conçu pour une lecture fluide sur liseuses (Kindle, Readest, Thorium Reader, Onyx Boox) et texte brut :',
+		guideBullets: [
+			'1. Taguez en lisant : Saisissez une lettre (ex. « Q », « L »), un mot-clé personnalisé ou utilisez les couleurs Kindle.',
+			'2. Importez en un clic : Cliquez sur l’icône livre et déposez vos fichiers .html, My Clippings.txt, .md, .annotation ou .txt.',
+			'3. Sync incrémentale : Réimporter le même livre ajoute uniquement les nouveaux surlignages avant votre synthèse.',
+			'4. Styles d’étiquette : Choisissez des balises HTML colorées ou du Markdown pur.'
+		],
+		guideV2Tip: '💡 Conseil v2.0.0 : Si vous prévoyez d’associer des notes manuscrites ou externes (Word/Markdown/TXT) dans la v2.0.0, activez « Numérotation des surlignages » ci-dessous.',
+		modalSubtitle: 'Compatible Kindle (.html / My Clippings.txt), Readest (.md), Thorium Reader (.annotation / .html), Onyx Boox & .txt.',
+		modalDropLabel: 'Déposez vos fichiers ici ou cliquez pour parcourir',
+		modalInvalidFile: 'Veuillez sélectionner des fichiers .html, .htm, .txt, .md, .annotation ou .json valides.',
+		modalSelectedOne: 'Sélectionné : ',
+		modalSelectedMany: 'Fichiers sélectionnés : ',
+		modalButton: 'Transformer maintenant',
+		modalNoFile: 'Veuillez sélectionner au moins un fichier.',
+		modalReadError: '⚠️ Impossible de lire un ou plusieurs fichiers.',
+		secImport: 'Importation et fichiers',
+		saveFolderName: 'Dossier de destination',
+		saveFolderDesc: 'Dossier relatif à la racine du coffre (ex. Lectures/Kindle). Vide = racine.',
+		updateExistingName: 'Mettre à jour les notes existantes (ignorer les doublons)',
+		updateExistingDesc: 'Ajoute uniquement les nouveaux surlignages avant votre section de synthèse sans créer de doublon.',
+		openAfterName: 'Ouvrir la note automatiquement',
+		openAfterDesc: 'Ouvre la note créée ou mise à jour juste après l’import.',
+		splitClippingsName: 'Diviser My Clippings.txt par livre',
+		splitClippingsDesc: 'Activé : une note par livre. Désactivé : livres regroupés en chapitres.',
+		frontmatterName: 'Inclure le frontmatter YAML',
+		frontmatterDesc: 'Ajoute titre, auteur, source, date, compteur et tags dans les Propriétés Obsidian.',
+		defaultTagsName: 'Tags YAML par défaut',
+		defaultTagsDesc: 'Tags séparés par des virgules (ex. reading, highlights).',
+		secStructure: 'Structure et mise en forme',
+		notesHeadingName: 'Titre de la section notes',
+		notesHeadingDesc: 'Titre en haut de la note (laisser vide pour omettre).',
+		reviewHeadingName: 'Titre de la section synthèse',
+		reviewHeadingDesc: 'Titre en bas de la note pour votre résumé (laisser vide pour omettre).',
+		calloutTypeName: 'Type de Callout',
+		calloutTypeDesc: 'Identifiant du Callout Obsidian pour les chapitres (ex. Highlight, quote, note).',
+		calloutFoldName: 'Pliage du Callout',
+		calloutFoldDesc: 'Choisissez si les blocs sont fixes, dépliés (+) ou repliés (-).',
+		foldNone: 'Par défaut (non pliable)',
+		foldOpen: 'Pliable, déplié (+)',
+		foldClosed: 'Pliable, replié (-)',
+		numberingName: 'Numérotation des surlignages (recommandé pour v2.0.0)',
+		numberingDesc: 'Ajoute un identifiant unique à chaque surlignage pour associer facilement vos notes manuscrites ou externes en v2.0.0.',
+		numNone: 'Désactivé',
+		numSeq: 'Séquentiel (`[#1]`, `[#2]`, ...)',
+		numByLabel: 'Par préfixe (`[Q1]`, `[L1]`, ...)',
+		labelStyleName: 'Style d’étiquette',
+		labelStyleDesc: 'Choisissez des balises HTML colorées ou du Markdown pur.',
+		labelColored: 'Étiquette colorée (HTML span)',
+		labelBold: 'Étiquette en gras (Markdown pur)',
+		labelTag: '#tag Obsidian (Markdown pur)',
+		labelPlain: 'Texte brut (Markdown pur)',
+		noteStyleName: 'Style des notes personnelles',
+		noteStyleDesc: 'Apparence de vos notes sous chaque surlignage.',
+		noteHighlight: 'Surligné (==note==)',
+		noteItalic: 'Italique (*note*)',
+		noteBold: 'Gras (**note**)',
+		notePlain: 'Texte brut',
+		iconsName: 'Icônes de surlignage et de note',
+		iconsDesc: 'Emojis optionnels avant les surlignages et notes.',
+		secPrefix: 'Préfixes personnalisés et couleurs',
+		prefixDesc: 'Utilisez une lettre (« Q »), un mot (« TODO ») ou un emoji comme préfixe.',
+		prefixPlaceholder: 'Q / Idée',
+		labelPlaceholder: 'Nom de l’étiquette',
+		deleteBtn: 'Supprimer',
+		addLabelBtn: 'Ajouter',
+		resetBtn: 'Réinitialiser',
+		resetNotice: 'Préfixes et couleurs réinitialisés.',
+		nativeColorName: 'Utiliser les couleurs natives en secours',
+		nativeColorDesc: 'Sans préfixe saisi, associe les couleurs Kindle/Thorium (jaune, rose, bleu, orange) à vos règles.',
+		colorYellow: '🟨 Jaune →',
+		colorPink: '🩷 Rose →',
+		colorBlue: '🟦 Bleu →',
+		colorOrange: '🟧 Orange →',
+		secPreview: 'Aperçu Markdown en direct',
+		previewSample1: 'Tapez simplement « Q » sur liseuse pour classer vos passages.',
+		previewSample2: 'Ou surlignez en rose sur Kindle pour activer le mappage natif.',
+		previewSample3: 'Ajoutez un mot-clé court pour approfondir sur carnet papier.',
+		previewNote3: 'L: Idée clé à développer plus tard'
+	},
+	de: {
+		languageName: 'Sprache / Language',
+		languageDesc: 'Wähle die Anzeigesprache für Einstellungen und Import-Dialog.',
+		languageAuto: 'Automatisch (wie Obsidian)',
+		guideSummary: '📘 Kurzanleitung — So nutzt du Kindle Transformation',
+		guideIntro: 'Entwickelt für schnelles Markieren auf E-Readern (Kindle, Readest, Thorium Reader, Onyx Boox) und Textdateien:',
+		guideBullets: [
+			'1. Beim Lesen markieren: Tippe einen Buchstaben (z. B. „Q“, „L“), ein eigenes Stichwort oder nutze Kindle-Farben.',
+			'2. Importieren: Klicke auf das Buch-Symbol und ziehe .html, My Clippings.txt, .md, .annotation oder .txt hinein.',
+			'3. Inkrementelles Update: Beim erneuten Import werden nur neue Markierungen vor deiner Rezension ergänzt.',
+			'4. Label-Stil: Farbige HTML-Tags oder reines Markdown (Fett, #Tag oder Klartext).'
+		],
+		guideV2Tip: '💡 Tipp für v2.0.0: Wenn du in v2.0.0 handschriftliche oder externe Notizen (Word/Markdown/TXT) automatisch zuordnen möchtest, aktiviere unten „Markierungs-Nummerierung“.',
+		modalSubtitle: 'Unterstützt Kindle (.html / My Clippings.txt), Readest (.md), Thorium Reader (.annotation / .html), Onyx Boox & .txt.',
+		modalDropLabel: 'Exportdatei(en) hier ablegen oder zum Auswählen klicken',
+		modalInvalidFile: 'Bitte gültige .html-, .htm-, .txt-, .md-, .annotation- oder .json-Dateien wählen.',
+		modalSelectedOne: 'Ausgewählt: ',
+		modalSelectedMany: 'Ausgewählte Dateien: ',
+		modalButton: 'Jetzt umwandeln',
+		modalNoFile: 'Bitte mindestens eine Datei auswählen.',
+		modalReadError: '⚠️ Fehler beim Lesen der ausgewählten Dateien.',
+		secImport: 'Import & Dateiausgabe',
+		saveFolderName: 'Zielordner',
+		saveFolderDesc: 'Ordner relativ zum Vault-Stammverzeichnis (z. B. Reading/Kindle). Leer = Stammverzeichnis.',
+		updateExistingName: 'Bestehende Notizen inkrementell aktualisieren (Duplikate überspringen)',
+		updateExistingDesc: 'Fügt nur neue Markierungen vor dem Review-Abschnitt hinzu, ohne manuelle Änderungen zu überschreiben.',
+		openAfterName: 'Notiz nach Import automatisch öffnen',
+		openAfterDesc: 'Öffnet die erstellte oder aktualisierte Markdown-Notiz direkt nach dem Import.',
+		splitClippingsName: 'My Clippings.txt pro Buch aufteilen',
+		splitClippingsDesc: 'Aktiviert: eine Datei pro Buch. Deaktiviert: Bücher als Kapitel in einer Notiz.',
+		frontmatterName: 'YAML-Frontmatter einfügen',
+		frontmatterDesc: 'Fügt Titel, Autor, Quelle, Datum, Anzahl und Tags als Obsidian Properties hinzu.',
+		defaultTagsName: 'Standard-Tags',
+		defaultTagsDesc: 'Kommagetrennte Tags (z. B. reading, highlights).',
+		secStructure: 'Struktur & Formatierung',
+		notesHeadingName: 'Überschrift für Notizen',
+		notesHeadingDesc: 'Überschrift am Anfang der Notiz (leer lassen zum Ausblenden).',
+		reviewHeadingName: 'Überschrift für Fazit/Review',
+		reviewHeadingDesc: 'Überschrift am Ende der Notiz (leer lassen zum Ausblenden).',
+		calloutTypeName: 'Callout-Typ',
+		calloutTypeDesc: 'Obsidian Callout-Bezeichner für Kapitelblöcke (z. B. Highlight, quote, note).',
+		calloutFoldName: 'Callout-Klappverhalten',
+		calloutFoldDesc: 'Wähle, ob Kapitelblöcke fest, ausgeklappt (+) oder eingeklappt (-) sind.',
+		foldNone: 'Standard (nicht klappbar)',
+		foldOpen: 'Klappbar, ausgeklappt (+)',
+		foldClosed: 'Klappbar, eingeklappt (-)',
+		numberingName: 'Markierungs-Nummerierung (empfohlen für v2.0.0)',
+		numberingDesc: 'Vergibt eine eindeutige Nummer pro Markierung, um in v2.0.0 handschriftliche oder externe Notizen automatisch zuzuordnen.',
+		numNone: 'Aus',
+		numSeq: 'Fortlaufend (`[#1]`, `[#2]`, ...)',
+		numByLabel: 'Nach Präfix (`[Q1]`, `[L1]`, ...)',
+		labelStyleName: 'Label-Darstellung',
+		labelStyleDesc: 'Farbiges HTML oder reines Markdown (Fett, #Tag, Klartext).',
+		labelColored: 'Farbiges Label (HTML span)',
+		labelBold: 'Fettes Label (reines Markdown)',
+		labelTag: 'Obsidian #Tag (reines Markdown)',
+		labelPlain: 'Klartext (reines Markdown)',
+		noteStyleName: 'Stil persönlicher Notizen',
+		noteStyleDesc: 'Darstellung deiner Notizen unter jeder Markierung.',
+		noteHighlight: 'Hervorgehoben (==Notiz==)',
+		noteItalic: 'Kursiv (*Notiz*)',
+		noteBold: 'Fett (**Notiz**)',
+		notePlain: 'Klartext',
+		iconsName: 'Markierungs- & Notiz-Symbole',
+		iconsDesc: 'Optionale Emojis vor Markierungen und Notizen.',
+		secPrefix: 'Eigene Präfixe & Farbzuordnung',
+		prefixDesc: 'Nutze Einzelbuchstaben („Q“), Wörter („TODO“) oder Emojis als Präfix.',
+		prefixPlaceholder: 'Q / Frage',
+		labelPlaceholder: 'Label-Name',
+		deleteBtn: 'Löschen',
+		addLabelBtn: 'Regel hinzufügen',
+		resetBtn: 'Zurücksetzen',
+		resetNotice: 'Präfix- und Farbzuordnung zurückgesetzt.',
+		nativeColorName: 'Native Reader-Farben als Fallback nutzen',
+		nativeColorDesc: 'Ohne Präfix werden Kindle-/Thorium-Farben (Gelb, Pink, Blau, Orange) automatisch zugeordnet.',
+		colorYellow: '🟨 Gelb →',
+		colorPink: '🩷 Pink →',
+		colorBlue: '🟦 Blau →',
+		colorOrange: '🟧 Orange →',
+		secPreview: 'Live-Markdown-Vorschau',
+		previewSample1: 'Auf E-Ink reicht ein Buchstabe wie „Q“ zur schnellen Klassifizierung.',
+		previewSample2: 'Oder markiere einfach in Pink auf dem Kindle für die native Farbzuordnung.',
+		previewSample3: 'Füge ein kurzes Stichwort für dein Papiernotizbuch hinzu.',
+		previewNote3: 'L: Kernargument später ausarbeiten'
+	}
+};
+
 class TransformationModal extends Modal {
 	callback: (files: Array<{ content: string; name: string }>) => void;
+	strings: TranslationStrings;
 	selectedFiles: File[] = [];
 
-	constructor(app: App, callback: (files: Array<{ content: string; name: string }>) => void) {
+	constructor(app: App, strings: TranslationStrings, callback: (files: Array<{ content: string; name: string }>) => void) {
 		super(app);
+		this.strings = strings;
 		this.callback = callback;
 	}
 
 	onOpen() {
 		const { contentEl } = this;
+		const t = this.strings;
 		contentEl.empty();
 
 		const container = contentEl.createDiv({ cls: 'kt-modal-container' });
 		container.createEl('h2', { text: 'Kindle Transformation', cls: 'kt-modal-title' });
 		container.createEl('p', {
-			text: 'Supports Kindle (.html / My Clippings.txt), Readest (.md), Thorium Reader (.annotation / .html), Onyx Boox & plain .txt.',
+			text: t.modalSubtitle,
 			cls: 'kt-modal-subtitle'
 		});
 
 		const uploadBox = container.createEl('label', { cls: 'kt-upload-box' });
 		const icon = uploadBox.createSpan({ text: '📖', cls: 'kt-upload-icon' });
 		const labelText = uploadBox.createSpan({
-			text: 'Drop reading export file(s) here or click to browse',
+			text: t.modalDropLabel,
 			cls: 'kt-upload-label'
 		});
 
@@ -1594,14 +2224,14 @@ class TransformationModal extends Modal {
 		const handleFiles = (fileList: FileList) => {
 			const accepted = Array.from(fileList).filter((f) => /\.(html?|txt|md|annotation|json)$/i.test(f.name));
 			if (accepted.length === 0) {
-				new Notice('Please select valid .html, .htm, .txt, .md, .annotation, or .json export files.');
+				new Notice(t.modalInvalidFile);
 				return;
 			}
 			this.selectedFiles = accepted;
 			labelText.setText(
 				accepted.length === 1
-					? `Selected: ${accepted[0].name}`
-					: `Selected ${accepted.length} files: ${accepted.map((f) => f.name).join(', ')}`
+					? `${t.modalSelectedOne}${accepted[0].name}`
+					: `${t.modalSelectedMany}${accepted.map((f) => f.name).join(', ')}`
 			);
 			uploadBox.addClass('is-selected');
 			icon.addClass('is-selected');
@@ -1629,13 +2259,13 @@ class TransformationModal extends Modal {
 		};
 
 		const btn = container.createEl('button', {
-			text: 'Transform Now',
+			text: t.modalButton,
 			cls: 'kt-submit-btn'
 		});
 
 		btn.onclick = async () => {
 			if (this.selectedFiles.length === 0) {
-				new Notice('Please select or drop at least one reading export file.');
+				new Notice(t.modalNoFile);
 				return;
 			}
 
@@ -1649,7 +2279,7 @@ class TransformationModal extends Modal {
 				this.callback(loadedFiles);
 				this.close();
 			} catch (err) {
-				new Notice('⚠️ Failed to read one or more selected files.');
+				new Notice(t.modalReadError);
 				console.error('[Kindle Transformation]', err);
 			}
 		};
@@ -1671,6 +2301,7 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 	display(): void {
 		const { containerEl } = this;
 		containerEl.empty();
+		const t = this.plugin.getStrings();
 
 		let previewCodeEl: HTMLElement | null = null;
 		const updatePreview = () => {
@@ -1685,32 +2316,47 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			const previewState: NumberingState = { seq: 0, byPrefix: {} };
 			const sample =
 				`> [!${calloutType}]${fold} Chapter 1\n` +
-				this.plugin.formatSingleHighlight(
-					'Typing long notes on e-ink is slow—just tap a letter like "Q" or a Chinese keyword like "疑问".',
-					'Q',
-					'yellow',
-					previewState
-				) +
-				this.plugin.formatSingleHighlight(
-					'Or highlight in Pink on Kindle without typing anything to trigger native color mapping.',
-					'',
-					'pink',
-					previewState
-				) +
-				this.plugin.formatSingleHighlight(
-					'Add a short keyword after your prefix for deeper review in your paper notebook.',
-					'L: Core argument to expand later',
-					undefined,
-					previewState
-				);
+				this.plugin.formatSingleHighlight(t.previewSample1, 'Q', 'yellow', previewState) +
+				this.plugin.formatSingleHighlight(t.previewSample2, '', 'pink', previewState) +
+				this.plugin.formatSingleHighlight(t.previewSample3, t.previewNote3, undefined, previewState);
 			previewCodeEl.setText(sample.trim());
 		};
 
-		new Setting(containerEl).setName('Import & File Output').setHeading();
+		// 1st setting at the very top: Language selector
+		new Setting(containerEl)
+			.setName(t.languageName)
+			.setDesc(t.languageDesc)
+			.addDropdown((dd) =>
+				dd
+					.addOption('auto', t.languageAuto)
+					.addOption('zh', '简体中文')
+					.addOption('en', 'English')
+					.addOption('es', 'Español')
+					.addOption('ja', '日本語')
+					.addOption('fr', 'Français')
+					.addOption('de', 'Deutsch')
+					.setValue(this.plugin.settings.language)
+					.onChange(async (val) => {
+						this.plugin.settings.language = val as PluginLanguage;
+						await this.plugin.saveSettings();
+						this.display();
+					})
+			);
+
+		// Built-in collapsible Quick Guidebook
+		const guideEl = containerEl.createEl('details', { cls: 'kt-guidebook' });
+		guideEl.createEl('summary', { text: t.guideSummary });
+		const guideBody = guideEl.createDiv({ cls: 'kt-guidebook-body' });
+		guideBody.createEl('p', { text: t.guideIntro });
+		const ul = guideBody.createEl('ul');
+		t.guideBullets.forEach((line) => ul.createEl('li', { text: line }));
+		guideBody.createDiv({ text: t.guideV2Tip, cls: 'kt-guidebook-tip' });
+
+		new Setting(containerEl).setName(t.secImport).setHeading();
 
 		new Setting(containerEl)
-			.setName('Save folder')
-			.setDesc('Target folder relative to vault root (e.g. Reading/Kindle). Leave blank for vault root.')
+			.setName(t.saveFolderName)
+			.setDesc(t.saveFolderDesc)
 			.addText((text) =>
 				text
 					.setPlaceholder('Reading/Kindle')
@@ -1722,8 +2368,8 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Update existing notes incrementally (skip duplicates)')
-			.setDesc('When a book note already exists, append only new highlights before your Book Review section instead of creating a duplicate file.')
+			.setName(t.updateExistingName)
+			.setDesc(t.updateExistingDesc)
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.updateExistingNotes).onChange(async (val) => {
 					this.plugin.settings.updateExistingNotes = val;
@@ -1732,8 +2378,8 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Open imported note automatically')
-			.setDesc('Open the newly created or updated Markdown note right after import.')
+			.setName(t.openAfterName)
+			.setDesc(t.openAfterDesc)
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.openAfterImport).onChange(async (val) => {
 					this.plugin.settings.openAfterImport = val;
@@ -1742,8 +2388,8 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Split multi-book My Clippings.txt into separate notes')
-			.setDesc('When enabled, importing a multi-book My Clippings.txt creates one Markdown file per book. When disabled, books are grouped as chapters in one note.')
+			.setName(t.splitClippingsName)
+			.setDesc(t.splitClippingsDesc)
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.splitClippingsByBook).onChange(async (val) => {
 					this.plugin.settings.splitClippingsByBook = val;
@@ -1752,8 +2398,8 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Include YAML frontmatter')
-			.setDesc('Add title, author, source, import date, highlight count, and tags as Obsidian Properties.')
+			.setName(t.frontmatterName)
+			.setDesc(t.frontmatterDesc)
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.includeFrontmatter).onChange(async (val) => {
 					this.plugin.settings.includeFrontmatter = val;
@@ -1762,8 +2408,8 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Default frontmatter tags')
-			.setDesc('Comma-separated tags added to YAML frontmatter (e.g. reading, highlights).')
+			.setName(t.defaultTagsName)
+			.setDesc(t.defaultTagsDesc)
 			.addText((text) =>
 				text
 					.setPlaceholder('reading, highlights')
@@ -1774,11 +2420,11 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 					})
 			);
 
-		new Setting(containerEl).setName('Structure & Safe Formatting').setHeading();
+		new Setting(containerEl).setName(t.secStructure).setHeading();
 
 		new Setting(containerEl)
-			.setName('Notes section heading')
-			.setDesc('Top-level heading placed at the start of imported notes (leave blank to omit).')
+			.setName(t.notesHeadingName)
+			.setDesc(t.notesHeadingDesc)
 			.addText((text) =>
 				text
 					.setPlaceholder('Reading Notes')
@@ -1790,8 +2436,8 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Review section heading')
-			.setDesc('Trailing heading appended at the bottom for your summary/review (leave blank to omit).')
+			.setName(t.reviewHeadingName)
+			.setDesc(t.reviewHeadingDesc)
 			.addText((text) =>
 				text
 					.setPlaceholder('Book Review')
@@ -1803,8 +2449,8 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Callout type')
-			.setDesc('Obsidian callout identifier for chapter blocks (e.g. Highlight, quote, note, info).')
+			.setName(t.calloutTypeName)
+			.setDesc(t.calloutTypeDesc)
 			.addText((text) =>
 				text
 					.setPlaceholder('Highlight')
@@ -1817,13 +2463,13 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Callout folding behavior')
-			.setDesc('Choose whether chapter callouts are static, expanded (+), or collapsed (-) by default.')
+			.setName(t.calloutFoldName)
+			.setDesc(t.calloutFoldDesc)
 			.addDropdown((dd) =>
 				dd
-					.addOption('none', 'Default (not foldable)')
-					.addOption('open', 'Foldable, expanded (+)')
-					.addOption('closed', 'Foldable, collapsed (-)')
+					.addOption('none', t.foldNone)
+					.addOption('open', t.foldOpen)
+					.addOption('closed', t.foldClosed)
 					.setValue(this.plugin.settings.calloutFold)
 					.onChange(async (val) => {
 						this.plugin.settings.calloutFold = val as CalloutFoldMode;
@@ -1833,13 +2479,13 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Highlight numbering (anchor for paper/external notes)')
-			.setDesc('Add a unique index badge to each highlight so you can match handwritten or external notes by number.')
+			.setName(t.numberingName)
+			.setDesc(t.numberingDesc)
 			.addDropdown((dd) =>
 				dd
-					.addOption('none', 'Off')
-					.addOption('sequential', 'Sequential (`[#1]`, `[#2]`, ...)')
-					.addOption('by-label', 'By prefix (`[Q1]`, `[L1]`, ...)')
+					.addOption('none', t.numNone)
+					.addOption('sequential', t.numSeq)
+					.addOption('by-label', t.numByLabel)
 					.setValue(this.plugin.settings.highlightNumbering)
 					.onChange(async (val) => {
 						this.plugin.settings.highlightNumbering = val as HighlightNumberingMode;
@@ -1849,14 +2495,14 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Label rendering style')
-			.setDesc('Choose colored HTML spans or pure Markdown (bold, Obsidian #tag, or plain text).')
+			.setName(t.labelStyleName)
+			.setDesc(t.labelStyleDesc)
 			.addDropdown((dd) =>
 				dd
-					.addOption('colored-html', 'Colored label (HTML span)')
-					.addOption('bold-markdown', 'Bold label (pure Markdown)')
-					.addOption('tag', 'Obsidian #tag (pure Markdown)')
-					.addOption('plain', 'Plain text (pure Markdown)')
+					.addOption('colored-html', t.labelColored)
+					.addOption('bold-markdown', t.labelBold)
+					.addOption('tag', t.labelTag)
+					.addOption('plain', t.labelPlain)
 					.setValue(this.plugin.settings.labelStyle)
 					.onChange(async (val) => {
 						this.plugin.settings.labelStyle = val as LabelRenderStyle;
@@ -1866,14 +2512,14 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Personal note style')
-			.setDesc('How your personal notes under each highlight are styled (multi-line safe).')
+			.setName(t.noteStyleName)
+			.setDesc(t.noteStyleDesc)
 			.addDropdown((dd) =>
 				dd
-					.addOption('highlight', 'Highlighted (==note==)')
-					.addOption('italic', 'Italic (*note*)')
-					.addOption('bold', 'Bold (**note**)')
-					.addOption('plain', 'Plain text')
+					.addOption('highlight', t.noteHighlight)
+					.addOption('italic', t.noteItalic)
+					.addOption('bold', t.noteBold)
+					.addOption('plain', t.notePlain)
 					.setValue(this.plugin.settings.noteStyle)
 					.onChange(async (val) => {
 						this.plugin.settings.noteStyle = val as NoteRenderStyle;
@@ -1883,8 +2529,8 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Highlight & note icons')
-			.setDesc('Optional emoji/icon prefixes for highlights and personal notes (leave blank for none).')
+			.setName(t.iconsName)
+			.setDesc(t.iconsDesc)
 			.addText((text) =>
 				text
 					.setPlaceholder('🟨')
@@ -1906,9 +2552,9 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 					})
 			);
 
-		new Setting(containerEl).setName('Custom Prefix & Color Mapping').setHeading();
+		new Setting(containerEl).setName(t.secPrefix).setHeading();
 		containerEl.createEl('p', {
-			text: 'Use single letters (e.g. "Q"), multi-letter codes (e.g. "TODO"), Chinese keywords (e.g. "疑问", "核心"), or emojis as prefixes. Works identically across Kindle HTML, My Clippings.txt, Readest, Thorium Reader, and plain text.',
+			text: t.prefixDesc,
 			cls: 'setting-item-description'
 		});
 
@@ -1922,7 +2568,7 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 					type: 'text',
 					value: item.letter,
 					cls: 'kt-letter-input',
-					attr: { maxlength: '12', placeholder: 'Q / 疑问', 'aria-label': 'Prefix' }
+					attr: { maxlength: '12', placeholder: t.prefixPlaceholder, 'aria-label': 'Prefix' }
 				});
 				letterInput.onchange = async () => {
 					item.letter = letterInput.value.trim().slice(0, 12);
@@ -1947,7 +2593,7 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 					type: 'text',
 					value: item.label,
 					cls: 'kt-label-input',
-					attr: { placeholder: 'Label name' }
+					attr: { placeholder: t.labelPlaceholder }
 				});
 				labelInput.onchange = async () => {
 					item.label = labelInput.value.trim();
@@ -1955,7 +2601,7 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 					updatePreview();
 				};
 
-				const delBtn = row.createEl('button', { text: 'Delete' });
+				const delBtn = row.createEl('button', { text: t.deleteBtn });
 				delBtn.onclick = async () => {
 					this.plugin.settings.colorMap.splice(index, 1);
 					await this.plugin.saveSettings();
@@ -1969,7 +2615,7 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.addButton((btn) =>
-				btn.setButtonText('Add new label').onClick(async () => {
+				btn.setButtonText(t.addLabelBtn).onClick(async () => {
 					this.plugin.settings.colorMap.push({ letter: 'X', color: '#3b82f6', label: 'Custom' });
 					await this.plugin.saveSettings();
 					drawMap();
@@ -1977,19 +2623,19 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 				})
 			)
 			.addButton((btn) =>
-				btn.setButtonText('Reset defaults').onClick(async () => {
+				btn.setButtonText(t.resetBtn).onClick(async () => {
 					this.plugin.settings.colorMap = cloneColorMap(DEFAULT_COLOR_MAP);
 					this.plugin.settings.nativeColorMap = { ...DEFAULT_NATIVE_COLOR_MAP };
 					await this.plugin.saveSettings();
 					drawMap();
 					updatePreview();
-					new Notice('Prefix and color mappings reset to defaults.');
+					new Notice(t.resetNotice);
 				})
 			);
 
 		new Setting(containerEl)
-			.setName('Use native reader highlight colors as fallback')
-			.setDesc('When no custom prefix is written in a note, map Kindle/Thorium native highlight colors (Yellow, Pink, Blue, Orange) to a prefix above.')
+			.setName(t.nativeColorName)
+			.setDesc(t.nativeColorDesc)
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.useNativeColorFallback).onChange(async (val) => {
 					this.plugin.settings.useNativeColorFallback = val;
@@ -2000,10 +2646,10 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 
 		const nativeGrid = containerEl.createDiv({ cls: 'kt-native-color-grid' });
 		const colorLabels: Record<NativeColorKey, string> = {
-			yellow: '🟨 Yellow →',
-			pink: '🩷 Pink →',
-			blue: '🟦 Blue →',
-			orange: '🟧 Orange →'
+			yellow: t.colorYellow,
+			pink: t.colorPink,
+			blue: t.colorBlue,
+			orange: t.colorOrange
 		};
 		NATIVE_COLOR_KEYS.forEach((colorKey) => {
 			const itemEl = nativeGrid.createDiv({ cls: 'kt-native-color-item' });
@@ -2021,7 +2667,7 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			};
 		});
 
-		new Setting(containerEl).setName('Live Markdown Preview').setHeading();
+		new Setting(containerEl).setName(t.secPreview).setHeading();
 		const previewBox = containerEl.createDiv({ cls: 'kt-preview-box' });
 		previewCodeEl = previewBox.createEl('pre', { cls: 'kt-preview-code' });
 		updatePreview();

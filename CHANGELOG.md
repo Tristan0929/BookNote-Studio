@@ -2,13 +2,19 @@
 
 All notable changes to **Kindle Transformation** are documented in this file.
 
+## [1.6.1] - 2026-12-19
+
+### Added
+- **Multi-Language UI Switcher (6 Languages + Auto)**: Switch the entire settings panel, guidebook, and import modal instantly between Auto (Follow Obsidian), Simplified Chinese, English, Spanish, Japanese, French, and German—placed first in Settings.
+- **Built-in Collapsible Quick Guidebook**: In-app quick-start guide right inside Settings, including a reminder to enable highlight numbering if you plan to auto-match external/handwritten notes in upcoming v2.0.0.
+
 ## [1.6.0] - 2026-12-19
 
 ### Added
 - **Incremental Sync & Auto-Deduplication**: Re-importing a book updates the existing Markdown note in place, appending only new highlights right before your Book Review section while preserving all manual edits and skipping duplicates.
 - **Flexible Custom Prefixes (Any Language)**: Shorthand prefix rules now support up to 12 characters—single letters (`Q`, `L`), multi-letter codes (`TODO`), Chinese or any non-ASCII keywords (`疑问`, `核心`), and emojis.
 - **Native Highlight Color Fallback**: Automatically maps Kindle's native 4 highlight colors (Yellow, Pink, Blue, Orange) and Thorium Reader colors to your configured labels whenever no explicit prefix is written in the note.
-- **Optional Highlight Numbering**: Add sequential (`[#1]`, `[#2]`) or per-prefix (`[Q1]`, `[L1]`) anchor badges to highlights to pair with handwritten paper notebooks or external notes.
+- **Optional Highlight Numbering**: Add sequential (`[#1]`, `[#2]`) or per-prefix (`[Q1]`, `[L1]`) anchor badges to highlights to pair with handwritten paper notebooks or external notes (recommended for v2.0.0).
 - **Release Quality & Attestation**: Automated GitHub build provenance attestation for all release assets (`main.js`, `manifest.json`, `styles.css`) and structured release notes.
 
 ### Improved
