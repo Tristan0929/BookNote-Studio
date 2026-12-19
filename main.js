@@ -89,12 +89,23 @@ function yamlQuote(value) {
     return `"${cleaned.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 function sanitizeFileName(rawName) {
-    return (rawName
+    let cleaned = (rawName || '')
         .replace(/\.(html?|txt|md|annotation|json)$/i, '')
         .replace(/\s*-\s*Notebook$/i, '')
-        .replace(/[\\/:*?"<>|]/g, '-')
+        .replace(/[\u0000-\u001F\u007F]/g, ' ')
+        .replace(/[\\/:*?"<>|#^\[\]]/g, '-')
         .replace(/\s+/g, ' ')
-        .trim() || 'Reading Notes');
+        .replace(/^[.\s-]+|[.\s]+$/g, '')
+        .trim();
+    // Guard against Windows reserved device names
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(cleaned)) {
+        cleaned = `${cleaned}-notes`;
+    }
+    // Cap filename length safely to prevent OS ENAMETOOLONG (even for 3-byte CJK chars)
+    if (cleaned.length > 80) {
+        cleaned = cleaned.slice(0, 80).replace(/[.\s-]+$/g, '').trim();
+    }
+    return cleaned || 'Reading Notes';
 }
 function normalizeLines(text) {
     return text
@@ -249,6 +260,12 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
                         new obsidian_1.Notice(`⚠️ No highlights found in "${file.name}".`);
                         continue;
                     }
+                    const pathExists = (candidate) => {
+                        if (this.app.vault.getAbstractFileByPath(candidate))
+                            return true;
+                        const lowerCandidate = candidate.toLowerCase();
+                        return this.app.vault.getFiles().some((f) => f.path.toLowerCase() === lowerCandidate);
+                    };
                     for (const parsed of nonEmptyDocs) {
                         const markdown = this.renderMarkdown(parsed);
                         const baseName = sanitizeFileName(parsed.bookTitle || file.name);
@@ -257,7 +274,7 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
                             ? (0, obsidian_1.normalizePath)(`${folderPath}/${finalFileName}`)
                             : (0, obsidian_1.normalizePath)(finalFileName);
                         let count = 1;
-                        while (this.app.vault.getAbstractFileByPath(finalPath)) {
+                        while (pathExists(finalPath)) {
                             finalFileName = `${baseName} (${count}).md`;
                             finalPath = folderPath
                                 ? (0, obsidian_1.normalizePath)(`${folderPath}/${finalFileName}`)
@@ -271,7 +288,8 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
                     }
                 }
                 catch (e) {
-                    new obsidian_1.Notice(`⚠️ Failed to import "${file.name}". Check developer console for details.`);
+                    const errMsg = e instanceof Error ? e.message : String(e);
+                    new obsidian_1.Notice(`⚠️ Failed to import "${file.name}": ${errMsg}`);
                     console.error('[Kindle Transformation]', e);
                 }
             }

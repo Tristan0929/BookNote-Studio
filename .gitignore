@@ -7,7 +7,8 @@ Thumbs.db
 *.swp
 .vscode/
 
-# Local plugin runtime data & vault path config
+# Local plugin runtime data, vault path config & test samples
 data.json
 .env.local
+samples/
 *.log

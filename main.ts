@@ -140,14 +140,26 @@ function yamlQuote(value: string): string {
 }
 
 function sanitizeFileName(rawName: string): string {
-	return (
-		rawName
-			.replace(/\.(html?|txt|md|annotation|json)$/i, '')
-			.replace(/\s*-\s*Notebook$/i, '')
-			.replace(/[\\/:*?"<>|]/g, '-')
-			.replace(/\s+/g, ' ')
-			.trim() || 'Reading Notes'
-	);
+	let cleaned = (rawName || '')
+		.replace(/\.(html?|txt|md|annotation|json)$/i, '')
+		.replace(/\s*-\s*Notebook$/i, '')
+		.replace(/[\u0000-\u001F\u007F]/g, ' ')
+		.replace(/[\\/:*?"<>|#^\[\]]/g, '-')
+		.replace(/\s+/g, ' ')
+		.replace(/^[.\s-]+|[.\s]+$/g, '')
+		.trim();
+
+	// Guard against Windows reserved device names
+	if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(cleaned)) {
+		cleaned = `${cleaned}-notes`;
+	}
+
+	// Cap filename length safely to prevent OS ENAMETOOLONG (even for 3-byte CJK chars)
+	if (cleaned.length > 80) {
+		cleaned = cleaned.slice(0, 80).replace(/[.\s-]+$/g, '').trim();
+	}
+
+	return cleaned || 'Reading Notes';
 }
 
 function normalizeLines(text: string): string[] {
@@ -328,6 +340,12 @@ export default class KindleTransformationPlugin extends Plugin {
 						continue;
 					}
 
+					const pathExists = (candidate: string): boolean => {
+						if (this.app.vault.getAbstractFileByPath(candidate)) return true;
+						const lowerCandidate = candidate.toLowerCase();
+						return this.app.vault.getFiles().some((f) => f.path.toLowerCase() === lowerCandidate);
+					};
+
 					for (const parsed of nonEmptyDocs) {
 						const markdown = this.renderMarkdown(parsed);
 						const baseName = sanitizeFileName(parsed.bookTitle || file.name);
@@ -338,7 +356,7 @@ export default class KindleTransformationPlugin extends Plugin {
 							: normalizePath(finalFileName);
 
 						let count = 1;
-						while (this.app.vault.getAbstractFileByPath(finalPath)) {
+						while (pathExists(finalPath)) {
 							finalFileName = `${baseName} (${count}).md`;
 							finalPath = folderPath
 								? normalizePath(`${folderPath}/${finalFileName}`)
@@ -352,7 +370,8 @@ export default class KindleTransformationPlugin extends Plugin {
 						totalHighlights += parsed.highlights.length;
 					}
 				} catch (e) {
-					new Notice(`⚠️ Failed to import "${file.name}". Check developer console for details.`);
+					const errMsg = e instanceof Error ? e.message : String(e);
+					new Notice(`⚠️ Failed to import "${file.name}": ${errMsg}`);
 					console.error('[Kindle Transformation]', e);
 				}
 			}
