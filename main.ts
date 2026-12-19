@@ -9,10 +9,13 @@ interface ColorLabelRule {
 type CalloutFoldMode = 'none' | 'open' | 'closed';
 type LabelRenderStyle = 'colored-html' | 'bold-markdown' | 'tag' | 'plain';
 type NoteRenderStyle = 'highlight' | 'italic' | 'bold' | 'plain';
+type HighlightNumberingMode = 'none' | 'sequential' | 'by-label';
+type NativeColorKey = 'yellow' | 'pink' | 'blue' | 'orange';
 
 interface KindleTransformationSettings {
 	defaultFolder: string;
 	openAfterImport: boolean;
+	updateExistingNotes: boolean;
 	splitClippingsByBook: boolean;
 	includeFrontmatter: boolean;
 	defaultTags: string;
@@ -22,8 +25,11 @@ interface KindleTransformationSettings {
 	calloutFold: CalloutFoldMode;
 	labelStyle: LabelRenderStyle;
 	noteStyle: NoteRenderStyle;
+	highlightNumbering: HighlightNumberingMode;
 	highlightIcon: string;
 	noteIcon: string;
+	useNativeColorFallback: boolean;
+	nativeColorMap: Record<NativeColorKey, string>;
 	colorMap: ColorLabelRule[];
 }
 
@@ -31,6 +37,7 @@ interface ParsedHighlight {
 	chapter: string;
 	text: string;
 	note: string;
+	color?: NativeColorKey;
 }
 
 interface ParsedDocument {
@@ -38,6 +45,11 @@ interface ParsedDocument {
 	bookTitle: string;
 	author: string;
 	highlights: ParsedHighlight[];
+}
+
+interface NumberingState {
+	seq: number;
+	byPrefix: Record<string, number>;
 }
 
 const DEFAULT_COLOR_MAP: ColorLabelRule[] = [
@@ -49,9 +61,17 @@ const DEFAULT_COLOR_MAP: ColorLabelRule[] = [
 	{ letter: 'I', color: '#000000', label: 'Important' }
 ];
 
+const DEFAULT_NATIVE_COLOR_MAP: Record<NativeColorKey, string> = {
+	yellow: 'H',
+	pink: 'Q',
+	blue: 'N',
+	orange: 'I'
+};
+
 const DEFAULT_SETTINGS: KindleTransformationSettings = {
 	defaultFolder: '',
 	openAfterImport: true,
+	updateExistingNotes: true,
 	splitClippingsByBook: false,
 	includeFrontmatter: true,
 	defaultTags: 'reading, highlights',
@@ -61,42 +81,65 @@ const DEFAULT_SETTINGS: KindleTransformationSettings = {
 	calloutFold: 'none',
 	labelStyle: 'colored-html',
 	noteStyle: 'highlight',
+	highlightNumbering: 'none',
 	highlightIcon: '🟨',
 	noteIcon: '📝',
+	useNativeColorFallback: true,
+	nativeColorMap: { ...DEFAULT_NATIVE_COLOR_MAP },
 	colorMap: DEFAULT_COLOR_MAP
 };
 
 const VALID_CALLOUT_FOLDS: CalloutFoldMode[] = ['none', 'open', 'closed'];
 const VALID_LABEL_STYLES: LabelRenderStyle[] = ['colored-html', 'bold-markdown', 'tag', 'plain'];
 const VALID_NOTE_STYLES: NoteRenderStyle[] = ['highlight', 'italic', 'bold', 'plain'];
+const VALID_NUMBERING_MODES: HighlightNumberingMode[] = ['none', 'sequential', 'by-label'];
+const NATIVE_COLOR_KEYS: NativeColorKey[] = ['yellow', 'pink', 'blue', 'orange'];
 
 const HIGHLIGHT_KEYWORDS = [
 	'highlight',
 	'标注',
+	'標註',
 	'ハイライト',
 	'markierung',
 	'surlignement',
 	'subrayado',
 	'evidenziazione',
-	'destaque'
+	'destaque',
+	'하이라이트',
+	'выделение',
+	'markering',
+	'vurgu',
+	'zaznaczenie'
 ];
 
 const NOTE_KEYWORDS = [
 	'note',
 	'笔记',
+	'筆記',
 	'メモ',
 	'notiz',
-	'nota'
+	'nota',
+	'메모',
+	'заметка',
+	'notitie',
+	'notunuz',
+	'notatka'
 ];
 
 const BOOKMARK_KEYWORDS = [
 	'bookmark',
 	'书签',
+	'書籤',
 	'ブックマーク',
 	'lesezeichen',
 	'signet',
 	'marcador',
-	'segnalibro'
+	'segnalibro',
+	'북마크',
+	'закладка',
+	'bladwijzer',
+	'yer işareti',
+	'zakładka'
 ];
 
 function cloneColorMap(rules: ColorLabelRule[]): ColorLabelRule[] {
@@ -209,20 +252,92 @@ function containsAnyKeyword(text: string, keywords: string[]): boolean {
 }
 
 function extractLocationRange(metaLine: string): { start: number; end: number } | null {
-	// Matches "Location 123-125", "位置 #123-125", "Loc. 123", "page 12"
-	const locMatch = metaLine.match(/(?:location|loc\.?|位置|pos\.?|emplacement|posición)\s*#?(\d+)(?:\s*[-–]\s*(\d+))?/i);
+	// Matches "Location 123-125", "位置 #123-125", "Loc. 123", Korean/Russian/Dutch/Turkish/Polish, or "page 12"
+	const locMatch = metaLine.match(
+		/(?:location|loc\.?|位置|pos\.?|position|posizione|posição|posición|emplacement|위치|место|locatie|konum|lokalizacja)\s*#?(\d+)(?:\s*[-–]\s*(\d+))?/i
+	);
 	if (locMatch) {
 		const start = parseInt(locMatch[1], 10);
 		const end = locMatch[2] ? parseInt(locMatch[2], 10) : start;
 		return { start, end };
 	}
-	const pageMatch = metaLine.match(/(?:page|p\.?|第)\s*(\d+)(?:\s*[-–]\s*(\d+))?/i);
+	const pageMatch = metaLine.match(/(?:page|p\.?|第|페이지|стр\.?|pagina|sayfa|strona)\s*(\d+)(?:\s*[-–]\s*(\d+))?/i);
 	if (pageMatch) {
 		const start = parseInt(pageMatch[1], 10);
 		const end = pageMatch[2] ? parseInt(pageMatch[2], 10) : start;
 		return { start, end };
 	}
 	return null;
+}
+
+function readFileText(file: File, encoding: string): Promise<string> {
+	return new Promise<string>((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = (e) => {
+			if (typeof e.target?.result === 'string') {
+				resolve(e.target.result);
+			} else {
+				reject(new Error(`Unable to read ${file.name}`));
+			}
+		};
+		reader.onerror = () => reject(new Error(`Failed reading ${file.name}`));
+		reader.readAsText(file, encoding);
+	});
+}
+
+async function readFileWithEncodingFallback(file: File): Promise<string> {
+	const utf8Text = await readFileText(file, 'UTF-8');
+	const utf8BadChars = (utf8Text.match(/\uFFFD/g) || []).length;
+	if (utf8BadChars < 2) {
+		return utf8Text;
+	}
+	try {
+		const gbText = await readFileText(file, 'GB18030');
+		const gbBadChars = (gbText.match(/\uFFFD/g) || []).length;
+		return gbBadChars < utf8BadChars ? gbText : utf8Text;
+	} catch {
+		return utf8Text;
+	}
+}
+
+function normalizeNativeColor(raw: string): NativeColorKey | undefined {
+	const lower = (raw || '').toLowerCase();
+	if (!lower) return undefined;
+	if (/(?:highlight_)?yellow|黄色|黄|#(?:ffeb|fff5|fff2|f5e|ffd5)/i.test(lower)) return 'yellow';
+	if (/(?:highlight_)?pink|(?:highlight_)?red|(?:highlight_)?purple|粉色|粉|红|紫|#(?:ffc|ffb|f8b|e91|ff8)/i.test(lower)) return 'pink';
+	if (/(?:highlight_)?blue|(?:highlight_)?cyan|(?:highlight_)?green|蓝色|蓝|绿|#(?:b3e|90c|64b|4fc|81c|a5d)/i.test(lower)) return 'blue';
+	if (/(?:highlight_)?orange|(?:highlight_)?amber|橙色|橙|#(?:ffcc|ffb7|ffa|ff9)/i.test(lower)) return 'orange';
+	return undefined;
+}
+
+function normalizeForDedup(text: string): string {
+	return (text || '')
+		.replace(/<[^>]+>/g, ' ')
+		.replace(/`\[[^\]]+\]`/g, ' ')
+		.replace(/^>\s*/gm, ' ')
+		.replace(/[*_=~`]/g, '')
+		.replace(/[\s\u00A0]+/g, ' ')
+		.trim()
+		.toLowerCase();
+}
+
+function extractExistingNumberingState(existingContent: string): NumberingState {
+	const state: NumberingState = { seq: 0, byPrefix: {} };
+	const seqRegex = /`\[#(\d+)\]`/g;
+	let m: RegExpExecArray | null;
+	while ((m = seqRegex.exec(existingContent)) !== null) {
+		const n = parseInt(m[1], 10);
+		if (n > state.seq) state.seq = n;
+	}
+	const labelRegex = /`\[([^\s#\]]+?)(\d+)\]`/g;
+	while ((m = labelRegex.exec(existingContent)) !== null) {
+		const key = m[1].toUpperCase();
+		const n = parseInt(m[2], 10);
+		if (!state.byPrefix[key] || n > state.byPrefix[key]) {
+			state.byPrefix[key] = n;
+		}
+	}
+	return state;
 }
 
 function getTodayDateString(): string {
@@ -236,6 +351,7 @@ function getTodayDateString(): string {
 export default class KindleTransformationPlugin extends Plugin {
 	settings: KindleTransformationSettings = {
 		...DEFAULT_SETTINGS,
+		nativeColorMap: { ...DEFAULT_NATIVE_COLOR_MAP },
 		colorMap: cloneColorMap(DEFAULT_COLOR_MAP)
 	};
 
@@ -270,16 +386,40 @@ export default class KindleTransformationPlugin extends Plugin {
 								typeof (item as ColorLabelRule).label === 'string'
 						)
 						.map((item: ColorLabelRule) => ({
-							letter: item.letter.trim().toUpperCase().slice(0, 4),
+							letter: item.letter.trim().slice(0, 12),
 							color: sanitizeHexColor(item.color),
 							label: item.label.trim()
 						}))
 						.filter((item: ColorLabelRule) => item.letter.length > 0)
 				: cloneColorMap(DEFAULT_COLOR_MAP);
 
+		const savedNative = saved?.nativeColorMap || {};
+		const nativeColorMap: Record<NativeColorKey, string> = {
+			yellow:
+				typeof savedNative.yellow === 'string'
+					? savedNative.yellow.trim().slice(0, 12)
+					: DEFAULT_NATIVE_COLOR_MAP.yellow,
+			pink:
+				typeof savedNative.pink === 'string'
+					? savedNative.pink.trim().slice(0, 12)
+					: DEFAULT_NATIVE_COLOR_MAP.pink,
+			blue:
+				typeof savedNative.blue === 'string'
+					? savedNative.blue.trim().slice(0, 12)
+					: DEFAULT_NATIVE_COLOR_MAP.blue,
+			orange:
+				typeof savedNative.orange === 'string'
+					? savedNative.orange.trim().slice(0, 12)
+					: DEFAULT_NATIVE_COLOR_MAP.orange
+		};
+
 		this.settings = {
 			defaultFolder: typeof saved?.defaultFolder === 'string' ? saved.defaultFolder : DEFAULT_SETTINGS.defaultFolder,
 			openAfterImport: typeof saved?.openAfterImport === 'boolean' ? saved.openAfterImport : DEFAULT_SETTINGS.openAfterImport,
+			updateExistingNotes:
+				typeof saved?.updateExistingNotes === 'boolean'
+					? saved.updateExistingNotes
+					: DEFAULT_SETTINGS.updateExistingNotes,
 			splitClippingsByBook:
 				typeof saved?.splitClippingsByBook === 'boolean'
 					? saved.splitClippingsByBook
@@ -296,8 +436,16 @@ export default class KindleTransformationPlugin extends Plugin {
 			calloutFold: VALID_CALLOUT_FOLDS.includes(saved?.calloutFold) ? saved.calloutFold : DEFAULT_SETTINGS.calloutFold,
 			labelStyle: VALID_LABEL_STYLES.includes(saved?.labelStyle) ? saved.labelStyle : DEFAULT_SETTINGS.labelStyle,
 			noteStyle: VALID_NOTE_STYLES.includes(saved?.noteStyle) ? saved.noteStyle : DEFAULT_SETTINGS.noteStyle,
+			highlightNumbering: VALID_NUMBERING_MODES.includes(saved?.highlightNumbering)
+				? saved.highlightNumbering
+				: DEFAULT_SETTINGS.highlightNumbering,
 			highlightIcon: typeof saved?.highlightIcon === 'string' ? saved.highlightIcon : DEFAULT_SETTINGS.highlightIcon,
 			noteIcon: typeof saved?.noteIcon === 'string' ? saved.noteIcon : DEFAULT_SETTINGS.noteIcon,
+			useNativeColorFallback:
+				typeof saved?.useNativeColorFallback === 'boolean'
+					? saved.useNativeColorFallback
+					: DEFAULT_SETTINGS.useNativeColorFallback,
+			nativeColorMap,
 			colorMap: validColorMap.length > 0 ? validColorMap : cloneColorMap(DEFAULT_COLOR_MAP)
 		};
 	}
@@ -320,11 +468,86 @@ export default class KindleTransformationPlugin extends Plugin {
 		}
 	}
 
+	private findExistingFile(candidatePath: string): TFile | null {
+		const direct = this.app.vault.getAbstractFileByPath(candidatePath);
+		if (direct instanceof TFile) return direct;
+		const lowerCandidate = candidatePath.toLowerCase();
+		return this.app.vault.getFiles().find((f) => f.path.toLowerCase() === lowerCandidate) || null;
+	}
+
+	mergeDocumentIntoContent(existingContent: string, doc: ParsedDocument): { merged: string; added: number; skipped: number } {
+		const normalizedExisting = normalizeForDedup(existingContent);
+		const seenInBatch = new Set<string>();
+		const newHighlights: ParsedHighlight[] = [];
+		let skipped = 0;
+
+		for (const item of doc.highlights) {
+			const fp = normalizeForDedup(item.text);
+			if (!fp) continue;
+			const isDup =
+				seenInBatch.has(fp) ||
+				(fp.length >= 6 ? normalizedExisting.includes(fp) : normalizedExisting.split('\n').includes(fp));
+			if (isDup) {
+				skipped++;
+				continue;
+			}
+			seenInBatch.add(fp);
+			newHighlights.push(item);
+		}
+
+		if (newHighlights.length === 0) {
+			return { merged: existingContent, added: 0, skipped };
+		}
+
+		const numberingState = extractExistingNumberingState(existingContent);
+		const appendedBlocks = this.renderChapterBlocks(newHighlights, numberingState);
+
+		let merged = existingContent;
+		const reviewHeading = this.settings.reviewHeading.trim();
+		if (reviewHeading) {
+			const escapedHeading = reviewHeading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+			const reviewRegex = new RegExp(`(\\r?\\n|^)##\\s+${escapedHeading}\\s*(?:\\r?\\n|$)`);
+			const match = merged.match(reviewRegex);
+			if (match && typeof match.index === 'number') {
+				const before = merged.slice(0, match.index).replace(/\s+$/, '');
+				const after = merged.slice(match.index).replace(/^\r?\n+/, '');
+				merged = `${before}\n${appendedBlocks}\n${after}`;
+			} else {
+				merged = `${merged.replace(/\s+$/, '')}\n${appendedBlocks}`;
+			}
+		} else {
+			merged = `${merged.replace(/\s+$/, '')}\n${appendedBlocks}`;
+		}
+
+		// Update YAML frontmatter highlights count & updated date if present
+		if (/^---\r?\n[\s\S]*?\r?\n---/.test(merged)) {
+			merged = merged.replace(/^(---\r?\n[\s\S]*?\r?\n---)/, (fmBlock) => {
+				let nextFm = fmBlock;
+				if (/^highlights:\s*\d+/m.test(nextFm)) {
+					nextFm = nextFm.replace(/^highlights:\s*(\d+)/m, (_full, oldNum) => {
+						return `highlights: ${parseInt(oldNum, 10) + newHighlights.length}`;
+					});
+				}
+				const today = getTodayDateString();
+				if (/^updated:\s*.+/m.test(nextFm)) {
+					nextFm = nextFm.replace(/^updated:\s*.+/m, `updated: ${today}`);
+				} else if (/^imported:\s*.+/m.test(nextFm)) {
+					nextFm = nextFm.replace(/^(imported:\s*.+)/m, `$1\nupdated: ${today}`);
+				}
+				return nextFm;
+			});
+		}
+
+		return { merged, added: newHighlights.length, skipped };
+	}
+
 	openFilePicker() {
 		new TransformationModal(this.app, async (files: Array<{ content: string; name: string }>) => {
 			let createdNoteCount = 0;
-			let totalHighlights = 0;
-			let lastCreatedFile: TFile | null = null;
+			let updatedNoteCount = 0;
+			let totalAdded = 0;
+			let totalSkipped = 0;
+			let lastTouchedFile: TFile | null = null;
 
 			const folderPath = this.settings.defaultFolder.trim().replace(/^\/+|\/+$/g, '');
 			if (folderPath) {
@@ -347,14 +570,27 @@ export default class KindleTransformationPlugin extends Plugin {
 					};
 
 					for (const parsed of nonEmptyDocs) {
-						const markdown = this.renderMarkdown(parsed);
 						const baseName = sanitizeFileName(parsed.bookTitle || file.name);
-
 						let finalFileName = `${baseName}.md`;
 						let finalPath = folderPath
 							? normalizePath(`${folderPath}/${finalFileName}`)
 							: normalizePath(finalFileName);
 
+						const existingFile = this.settings.updateExistingNotes ? this.findExistingFile(finalPath) : null;
+						if (existingFile) {
+							const existingContent = await this.app.vault.read(existingFile);
+							const { merged, added, skipped } = this.mergeDocumentIntoContent(existingContent, parsed);
+							totalSkipped += skipped;
+							lastTouchedFile = existingFile;
+							if (added > 0) {
+								await this.app.vault.modify(existingFile, merged);
+								updatedNoteCount++;
+								totalAdded += added;
+							}
+							continue;
+						}
+
+						const markdown = this.renderMarkdown(parsed);
 						let count = 1;
 						while (pathExists(finalPath)) {
 							finalFileName = `${baseName} (${count}).md`;
@@ -365,9 +601,9 @@ export default class KindleTransformationPlugin extends Plugin {
 						}
 
 						const created = await this.app.vault.create(finalPath, markdown);
-						lastCreatedFile = created;
+						lastTouchedFile = created;
 						createdNoteCount++;
-						totalHighlights += parsed.highlights.length;
+						totalAdded += parsed.highlights.length;
 					}
 				} catch (e) {
 					const errMsg = e instanceof Error ? e.message : String(e);
@@ -376,15 +612,26 @@ export default class KindleTransformationPlugin extends Plugin {
 				}
 			}
 
-			if (createdNoteCount > 0) {
-				if (createdNoteCount === 1 && lastCreatedFile) {
-					new Notice(`✨ Imported ${totalHighlights} highlights to: ${lastCreatedFile.path}`);
+			if (createdNoteCount > 0 || updatedNoteCount > 0) {
+				const dupNote = totalSkipped > 0 ? ` (${totalSkipped} duplicates skipped)` : '';
+				if (createdNoteCount === 1 && updatedNoteCount === 0 && lastTouchedFile) {
+					new Notice(`✨ Imported ${totalAdded} highlights to: ${lastTouchedFile.path}`);
+				} else if (updatedNoteCount === 1 && createdNoteCount === 0 && lastTouchedFile) {
+					new Notice(`✨ Appended ${totalAdded} new highlights to: ${lastTouchedFile.path}${dupNote}`);
 				} else {
-					new Notice(`✨ Imported ${totalHighlights} highlights into ${createdNoteCount} notes.`);
+					const summaryParts: string[] = [];
+					if (createdNoteCount > 0) summaryParts.push(`${createdNoteCount} created`);
+					if (updatedNoteCount > 0) summaryParts.push(`${updatedNoteCount} updated`);
+					new Notice(`✨ Synced ${totalAdded} highlights (${summaryParts.join(', ')})${dupNote}.`);
 				}
 
-				if (this.settings.openAfterImport && lastCreatedFile) {
-					await this.app.workspace.getLeaf(false).openFile(lastCreatedFile);
+				if (this.settings.openAfterImport && lastTouchedFile) {
+					await this.app.workspace.getLeaf(false).openFile(lastTouchedFile);
+				}
+			} else if (totalSkipped > 0 && lastTouchedFile) {
+				new Notice(`✅ Already up to date (${totalSkipped} duplicates skipped).`);
+				if (this.settings.openAfterImport) {
+					await this.app.workspace.getLeaf(false).openFile(lastTouchedFile);
 				}
 			}
 		}).open();
@@ -496,17 +743,22 @@ export default class KindleTransformationPlugin extends Plugin {
 				chapter = headings.trim();
 			}
 
+			const rawColor = typeof item?.body?.color === 'string' ? item.body.color : '';
+			const color = normalizeNativeColor(rawColor);
+
 			if (highlightText) {
 				highlights.push({
 					chapter,
 					text: highlightText,
-					note: noteText
+					note: noteText,
+					color
 				});
 			} else if (noteText) {
 				highlights.push({
 					chapter,
 					text: noteText,
-					note: ''
+					note: '',
+					color
 				});
 			}
 		}
@@ -538,7 +790,8 @@ export default class KindleTransformationPlugin extends Plugin {
 					currentChapter = el.textContent?.trim() || 'Untitled Section';
 				} else if (el.classList.contains('noteHeading')) {
 					const headingText = el.textContent?.trim() || '';
-					const hasHighlightSpan = el.querySelector('span[class*="highlight_"]') !== null;
+					const highlightSpan = el.querySelector('span[class*="highlight_"]');
+					const hasHighlightSpan = highlightSpan !== null;
 					const isHighlight = hasHighlightSpan || containsAnyKeyword(headingText, HIGHLIGHT_KEYWORDS);
 					const isStandaloneNote = !isHighlight && containsAnyKeyword(headingText, NOTE_KEYWORDS);
 
@@ -546,6 +799,10 @@ export default class KindleTransformationPlugin extends Plugin {
 						const textEl = elements[i + 1];
 						const highlightText = textEl?.classList.contains('noteText') ? textEl.textContent?.trim() || '' : '';
 						if (!highlightText) continue;
+
+						const color = normalizeNativeColor(
+							(highlightSpan?.getAttribute('class') || '') + ' ' + headingText
+						);
 
 						let rawNote = '';
 						const nextHeading = elements[i + 2];
@@ -565,7 +822,8 @@ export default class KindleTransformationPlugin extends Plugin {
 						highlights.push({
 							chapter: currentChapter,
 							text: highlightText,
-							note: rawNote
+							note: rawNote,
+							color
 						});
 						i++;
 					} else if (isStandaloneNote) {
@@ -591,30 +849,37 @@ export default class KindleTransformationPlugin extends Plugin {
 			};
 		}
 
-		// Newer Kindle app HTML export format
-		const newFormatBlocks = Array.from(
-			doc.querySelectorAll('div[style*="font-size:14pt"], div[style*="padding-top:0.5em"]')
+		// Newer Kindle app HTML export format (whitespace/case-tolerant inline style matching)
+		const styleMatches = (el: Element, pattern: RegExp): boolean => pattern.test(el.getAttribute('style') || '');
+		const allStyledDivs = Array.from(doc.querySelectorAll('div[style]'));
+		const newFormatBlocks = allStyledDivs.filter(
+			(el) => styleMatches(el, /font-size\s*:\s*14pt/i) || styleMatches(el, /padding-top\s*:\s*0\.5em/i)
 		);
 		if (newFormatBlocks.length > 0) {
-			const titleEl = doc.querySelector('div[style*="font-size:20pt"], div[style*="font-size:18pt"], h1');
+			const titleEl =
+				allStyledDivs.find((el) => styleMatches(el, /font-size\s*:\s*(?:20|18)pt/i)) || doc.querySelector('h1');
 			const bookTitle = titleEl?.textContent?.trim() || sanitizeFileName(fileName);
-			const authorEl = doc.querySelector('div[style*="font-size:16pt"], h2');
+			const authorEl = allStyledDivs.find((el) => styleMatches(el, /font-size\s*:\s*16pt/i)) || doc.querySelector('h2');
 			const author = authorEl?.textContent?.trim() || '';
 
 			let currentChapter = '';
 			newFormatBlocks.forEach((block) => {
-				const blockStyle = block.getAttribute('style') || '';
-				if (blockStyle.includes('font-size:14pt')) {
+				if (styleMatches(block, /font-size\s*:\s*14pt/i)) {
 					currentChapter = block.textContent?.trim() || 'Untitled Section';
-				} else if (blockStyle.includes('padding-top:0.5em')) {
-					const highlightEl = block.querySelector('div[style*="font-size:12pt"]');
-					const noteEl = block.querySelector('div[style*="font-size:11pt"]');
+				} else if (styleMatches(block, /padding-top\s*:\s*0\.5em/i)) {
+					const childDivs = Array.from(block.querySelectorAll('div[style]'));
+					const highlightEl = childDivs.find((el) => styleMatches(el, /font-size\s*:\s*12pt/i));
+					const noteEl = childDivs.find((el) => styleMatches(el, /font-size\s*:\s*11pt/i));
 					const highlightText = highlightEl?.textContent?.trim() || '';
 					if (highlightText) {
+						const color = normalizeNativeColor(
+							(block.getAttribute('style') || '') + ' ' + (highlightEl?.getAttribute('style') || '')
+						);
 						highlights.push({
 							chapter: currentChapter,
 							text: highlightText,
-							note: noteEl?.textContent?.trim() || ''
+							note: noteEl?.textContent?.trim() || '',
+							color
 						});
 					}
 				}
@@ -1094,84 +1359,97 @@ export default class KindleTransformationPlugin extends Plugin {
 	}
 
 	private buildStyleMap(): {
-		styleMap: Record<string, { color: string; label: string }>;
+		styleMap: Record<string, { prefix: string; color: string; label: string }>;
 		sortedKeys: string[];
-		fallbackStyle: { color: string; label: string };
+		fallbackStyle: { prefix: string; color: string; label: string };
 	} {
-		const styleMap: Record<string, { color: string; label: string }> = {};
+		const styleMap: Record<string, { prefix: string; color: string; label: string }> = {};
 		this.settings.colorMap.forEach((item) => {
-			const key = item.letter.trim().toUpperCase();
+			const rawPrefix = item.letter.trim();
+			const key = rawPrefix.toUpperCase();
 			if (key) {
 				styleMap[key] = {
+					prefix: rawPrefix,
 					color: sanitizeHexColor(item.color),
-					label: item.label.trim() || key
+					label: item.label.trim() || rawPrefix
 				};
 			}
 		});
 
 		const sortedKeys = Object.keys(styleMap).sort((a, b) => b.length - a.length);
-		const fallbackStyle = styleMap['H'] || { color: '#d38400', label: 'Highlight' };
+		const fallbackStyle = styleMap['H'] || { prefix: 'H', color: '#d38400', label: 'Highlight' };
 		return { styleMap, sortedKeys, fallbackStyle };
+	}
+
+	private matchPrefix(
+		rawNote: string,
+		styleMap: Record<string, { prefix: string; color: string; label: string }>,
+		sortedKeys: string[]
+	): { matched: boolean; key: string; noteContent: string } {
+		const cleaned = rawNote.trim();
+		if (!cleaned) return { matched: false, key: 'H', noteContent: '' };
+
+		const upper = cleaned.toUpperCase();
+		const boundaryChars = new Set([':', '：', ' ', '-', '、', '—', '/', '.', ',', '，']);
+
+		for (const key of sortedKeys) {
+			if (!upper.startsWith(key)) continue;
+			const nextChar = cleaned.charAt(key.length);
+			const isNonAscii = /[^\x00-\x7F]/.test(key);
+			const allowImmediateFollow = isNonAscii && (key.length >= 2 || !/[a-z0-9]/i.test(key));
+
+			if (cleaned.length === key.length || boundaryChars.has(nextChar) || allowImmediateFollow) {
+				let content = cleaned.substring(key.length).trim();
+				if (content.length > 0 && boundaryChars.has(content.charAt(0))) {
+					content = content.substring(1).trim();
+				}
+				return { matched: Boolean(styleMap[key]), key, noteContent: content };
+			}
+		}
+
+		return { matched: false, key: 'H', noteContent: cleaned };
 	}
 
 	private hasExplicitPrefix(
 		rawNote: string,
-		styleMap: Record<string, { color: string; label: string }>,
+		styleMap: Record<string, { prefix: string; color: string; label: string }>,
 		sortedKeys: string[]
 	): boolean {
-		const cleaned = rawNote.trim();
-		if (!cleaned) return false;
-		const upper = cleaned.toUpperCase();
-		for (const key of sortedKeys) {
-			if (!upper.startsWith(key)) continue;
-			const nextChar = cleaned.charAt(key.length);
-			if (
-				cleaned.length === key.length ||
-				nextChar === ':' ||
-				nextChar === '：' ||
-				nextChar === ' ' ||
-				nextChar === '-'
-			) {
-				return Boolean(styleMap[key]);
-			}
-		}
-		return false;
+		return this.matchPrefix(rawNote, styleMap, sortedKeys).matched;
 	}
 
-	private parseNotePrefix(
+	formatSingleHighlight(
+		highlightText: string,
 		rawNote: string,
-		styleMap: Record<string, { color: string; label: string }>,
-		sortedKeys: string[]
-	): { letter: string; noteContent: string } {
-		const cleaned = rawNote.trim();
-		if (!cleaned) return { letter: 'H', noteContent: '' };
+		highlightColor?: NativeColorKey,
+		numberingState?: NumberingState
+	): string {
+		const { styleMap, sortedKeys, fallbackStyle } = this.buildStyleMap();
+		const parsedPrefix = this.matchPrefix(rawNote, styleMap, sortedKeys);
 
-		const upper = cleaned.toUpperCase();
-		for (const key of sortedKeys) {
-			if (!upper.startsWith(key)) continue;
-			const nextChar = cleaned.charAt(key.length);
-			if (
-				cleaned.length === key.length ||
-				nextChar === ':' ||
-				nextChar === '：' ||
-				nextChar === ' ' ||
-				nextChar === '-'
-			) {
-				let content = cleaned.substring(key.length).trim();
-				if (content.startsWith(':') || content.startsWith('：') || content.startsWith('-')) {
-					content = content.substring(1).trim();
-				}
-				return { letter: key, noteContent: content };
+		let resolvedKey = parsedPrefix.key;
+		let style = parsedPrefix.matched ? styleMap[parsedPrefix.key] : fallbackStyle;
+		const noteContent = parsedPrefix.noteContent;
+
+		if (!parsedPrefix.matched && this.settings.useNativeColorFallback && highlightColor) {
+			const mappedRaw = (this.settings.nativeColorMap[highlightColor] || '').trim().toUpperCase();
+			if (mappedRaw && styleMap[mappedRaw]) {
+				resolvedKey = mappedRaw;
+				style = styleMap[mappedRaw];
 			}
 		}
 
-		return { letter: 'H', noteContent: cleaned };
-	}
-
-	formatSingleHighlight(highlightText: string, rawNote: string): string {
-		const { styleMap, sortedKeys, fallbackStyle } = this.buildStyleMap();
-		const { letter, noteContent } = this.parseNotePrefix(rawNote, styleMap, sortedKeys);
-		const style = styleMap[letter] || fallbackStyle;
+		let numberBadge = '';
+		if (numberingState && this.settings.highlightNumbering !== 'none') {
+			if (this.settings.highlightNumbering === 'sequential') {
+				numberingState.seq += 1;
+				numberBadge = `\`[#${numberingState.seq}]\` `;
+			} else if (this.settings.highlightNumbering === 'by-label') {
+				const prefixKey = resolvedKey.toUpperCase();
+				numberingState.byPrefix[prefixKey] = (numberingState.byPrefix[prefixKey] || 0) + 1;
+				numberBadge = `\`[${style.prefix}${numberingState.byPrefix[prefixKey]}]\` `;
+			}
+		}
 
 		const highlightIcon = this.settings.highlightIcon.trim();
 		const noteIcon = this.settings.noteIcon.trim();
@@ -1197,11 +1475,46 @@ export default class KindleTransformationPlugin extends Plugin {
 				break;
 		}
 
-		let entry = `> - ${prefix}${labelBadge} ${formattedHighlight}\n`;
+		let entry = `> - ${prefix}${numberBadge}${labelBadge} ${formattedHighlight}\n`;
 		if (noteContent) {
 			entry += formatNoteLines(noteContent, noteIcon, this.settings.noteStyle);
 		}
 		return entry;
+	}
+
+	private renderChapterBlocks(highlights: ParsedHighlight[], numberingState?: NumberingState): string {
+		const calloutType = sanitizeCalloutType(this.settings.calloutType);
+		const foldMarker =
+			this.settings.calloutFold === 'open' ? '+' : this.settings.calloutFold === 'closed' ? '-' : '';
+
+		const chapterGroups: Array<{ chapter: string; items: ParsedHighlight[] }> = [];
+		for (const item of highlights) {
+			const chapterName = item.chapter.trim();
+			const lastGroup = chapterGroups[chapterGroups.length - 1];
+			if (lastGroup && lastGroup.chapter === chapterName) {
+				lastGroup.items.push(item);
+			} else {
+				chapterGroups.push({ chapter: chapterName, items: [item] });
+			}
+		}
+
+		const sections: string[] = [];
+		for (const group of chapterGroups) {
+			if (group.items.length === 0) continue;
+			const title = group.chapter || 'Highlights';
+			let section = '';
+			if (group.chapter) {
+				section += `\n### ${title}\n`;
+			} else {
+				section += '\n';
+			}
+			section += `> [!${calloutType}]${foldMarker} ${title}\n`;
+			for (const item of group.items) {
+				section += this.formatSingleHighlight(item.text, item.note, item.color, numberingState);
+			}
+			sections.push(section);
+		}
+		return sections.join('');
 	}
 
 	renderMarkdown(doc: ParsedDocument): string {
@@ -1233,36 +1546,8 @@ export default class KindleTransformationPlugin extends Plugin {
 			parts.push(`## ${notesHeading}\n`);
 		}
 
-		const calloutType = sanitizeCalloutType(this.settings.calloutType);
-		const foldMarker =
-			this.settings.calloutFold === 'open' ? '+' : this.settings.calloutFold === 'closed' ? '-' : '';
-
-		const chapterGroups: Array<{ chapter: string; items: ParsedHighlight[] }> = [];
-		for (const item of doc.highlights) {
-			const chapterName = item.chapter.trim();
-			const lastGroup = chapterGroups[chapterGroups.length - 1];
-			if (lastGroup && lastGroup.chapter === chapterName) {
-				lastGroup.items.push(item);
-			} else {
-				chapterGroups.push({ chapter: chapterName, items: [item] });
-			}
-		}
-
-		for (const group of chapterGroups) {
-			if (group.items.length === 0) continue;
-			const title = group.chapter || 'Highlights';
-			let section = '';
-			if (group.chapter) {
-				section += `\n### ${title}\n`;
-			} else {
-				section += '\n';
-			}
-			section += `> [!${calloutType}]${foldMarker} ${title}\n`;
-			for (const item of group.items) {
-				section += this.formatSingleHighlight(item.text, item.note);
-			}
-			parts.push(section);
-		}
+		const numberingState: NumberingState = { seq: 0, byPrefix: {} };
+		parts.push(this.renderChapterBlocks(doc.highlights, numberingState));
 
 		const reviewHeading = this.settings.reviewHeading.trim();
 		if (reviewHeading) {
@@ -1356,21 +1641,10 @@ class TransformationModal extends Modal {
 
 			try {
 				const loadedFiles = await Promise.all(
-					this.selectedFiles.map(
-						(file) =>
-							new Promise<{ content: string; name: string }>((resolve, reject) => {
-								const reader = new FileReader();
-								reader.onload = (e) => {
-									if (typeof e.target?.result === 'string') {
-										resolve({ content: e.target.result, name: file.name });
-									} else {
-										reject(new Error(`Unable to read ${file.name}`));
-									}
-								};
-								reader.onerror = () => reject(new Error(`Failed reading ${file.name}`));
-								reader.readAsText(file, 'UTF-8');
-							})
-					)
+					this.selectedFiles.map(async (file) => ({
+						content: await readFileWithEncodingFallback(file),
+						name: file.name
+					}))
 				);
 				this.callback(loadedFiles);
 				this.close();
@@ -1408,15 +1682,26 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 					: this.plugin.settings.calloutFold === 'closed'
 					? '-'
 					: '';
+			const previewState: NumberingState = { seq: 0, byPrefix: {} };
 			const sample =
 				`> [!${calloutType}]${fold} Chapter 1\n` +
 				this.plugin.formatSingleHighlight(
-					'Typing long notes on e-ink is slow—just tap a single letter like "Q" or "C".',
-					'Q'
+					'Typing long notes on e-ink is slow—just tap a letter like "Q" or a Chinese keyword like "疑问".',
+					'Q',
+					'yellow',
+					previewState
 				) +
 				this.plugin.formatSingleHighlight(
-					'Or add a short keyword after the letter for deeper review later.',
-					'L: Core argument to expand in my paper notebook'
+					'Or highlight in Pink on Kindle without typing anything to trigger native color mapping.',
+					'',
+					'pink',
+					previewState
+				) +
+				this.plugin.formatSingleHighlight(
+					'Add a short keyword after your prefix for deeper review in your paper notebook.',
+					'L: Core argument to expand later',
+					undefined,
+					previewState
 				);
 			previewCodeEl.setText(sample.trim());
 		};
@@ -1437,8 +1722,18 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName('Update existing notes incrementally (skip duplicates)')
+			.setDesc('When a book note already exists, append only new highlights before your Book Review section instead of creating a duplicate file.')
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.updateExistingNotes).onChange(async (val) => {
+					this.plugin.settings.updateExistingNotes = val;
+					await this.plugin.saveSettings();
+				})
+			);
+
+		new Setting(containerEl)
 			.setName('Open imported note automatically')
-			.setDesc('Open the newly created Markdown note right after import.')
+			.setDesc('Open the newly created or updated Markdown note right after import.')
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.openAfterImport).onChange(async (val) => {
 					this.plugin.settings.openAfterImport = val;
@@ -1538,6 +1833,22 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName('Highlight numbering (anchor for paper/external notes)')
+			.setDesc('Add a unique index badge to each highlight so you can match handwritten or external notes by number.')
+			.addDropdown((dd) =>
+				dd
+					.addOption('none', 'Off')
+					.addOption('sequential', 'Sequential (`[#1]`, `[#2]`, ...)')
+					.addOption('by-label', 'By prefix (`[Q1]`, `[L1]`, ...)')
+					.setValue(this.plugin.settings.highlightNumbering)
+					.onChange(async (val) => {
+						this.plugin.settings.highlightNumbering = val as HighlightNumberingMode;
+						await this.plugin.saveSettings();
+						updatePreview();
+					})
+			);
+
+		new Setting(containerEl)
 			.setName('Label rendering style')
 			.setDesc('Choose colored HTML spans or pure Markdown (bold, Obsidian #tag, or plain text).')
 			.addDropdown((dd) =>
@@ -1595,9 +1906,9 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 					})
 			);
 
-		new Setting(containerEl).setName('Shorthand Prefix & Color Mapping').setHeading();
+		new Setting(containerEl).setName('Custom Prefix & Color Mapping').setHeading();
 		containerEl.createEl('p', {
-			text: 'While reading, tap a single letter (e.g. "Q") or prefix + keyword (e.g. "L: Core claim") as a note. Works identically across Kindle HTML, My Clippings.txt, Readest, Thorium Reader, and plain text.',
+			text: 'Use single letters (e.g. "Q"), multi-letter codes (e.g. "TODO"), Chinese keywords (e.g. "疑问", "核心"), or emojis as prefixes. Works identically across Kindle HTML, My Clippings.txt, Readest, Thorium Reader, and plain text.',
 			cls: 'setting-item-description'
 		});
 
@@ -1611,10 +1922,10 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 					type: 'text',
 					value: item.letter,
 					cls: 'kt-letter-input',
-					attr: { maxlength: '4', 'aria-label': 'Prefix letters' }
+					attr: { maxlength: '12', placeholder: 'Q / 疑问', 'aria-label': 'Prefix' }
 				});
 				letterInput.onchange = async () => {
-					item.letter = letterInput.value.trim().toUpperCase().slice(0, 4);
+					item.letter = letterInput.value.trim().slice(0, 12);
 					letterInput.value = item.letter;
 					await this.plugin.saveSettings();
 					updatePreview();
@@ -1668,12 +1979,47 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			.addButton((btn) =>
 				btn.setButtonText('Reset defaults').onClick(async () => {
 					this.plugin.settings.colorMap = cloneColorMap(DEFAULT_COLOR_MAP);
+					this.plugin.settings.nativeColorMap = { ...DEFAULT_NATIVE_COLOR_MAP };
 					await this.plugin.saveSettings();
 					drawMap();
 					updatePreview();
-					new Notice('Color label mapping reset to defaults.');
+					new Notice('Prefix and color mappings reset to defaults.');
 				})
 			);
+
+		new Setting(containerEl)
+			.setName('Use native reader highlight colors as fallback')
+			.setDesc('When no custom prefix is written in a note, map Kindle/Thorium native highlight colors (Yellow, Pink, Blue, Orange) to a prefix above.')
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.useNativeColorFallback).onChange(async (val) => {
+					this.plugin.settings.useNativeColorFallback = val;
+					await this.plugin.saveSettings();
+					updatePreview();
+				})
+			);
+
+		const nativeGrid = containerEl.createDiv({ cls: 'kt-native-color-grid' });
+		const colorLabels: Record<NativeColorKey, string> = {
+			yellow: '🟨 Yellow →',
+			pink: '🩷 Pink →',
+			blue: '🟦 Blue →',
+			orange: '🟧 Orange →'
+		};
+		NATIVE_COLOR_KEYS.forEach((colorKey) => {
+			const itemEl = nativeGrid.createDiv({ cls: 'kt-native-color-item' });
+			itemEl.createSpan({ text: colorLabels[colorKey] });
+			const prefixInput = itemEl.createEl('input', {
+				type: 'text',
+				value: this.plugin.settings.nativeColorMap[colorKey],
+				attr: { maxlength: '12', placeholder: DEFAULT_NATIVE_COLOR_MAP[colorKey] }
+			});
+			prefixInput.onchange = async () => {
+				this.plugin.settings.nativeColorMap[colorKey] = prefixInput.value.trim().slice(0, 12);
+				prefixInput.value = this.plugin.settings.nativeColorMap[colorKey];
+				await this.plugin.saveSettings();
+				updatePreview();
+			};
+		});
 
 		new Setting(containerEl).setName('Live Markdown Preview').setHeading();
 		const previewBox = containerEl.createDiv({ cls: 'kt-preview-box' });

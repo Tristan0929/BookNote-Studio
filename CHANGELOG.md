@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to **Kindle Transformation** are documented in this file.
+
+## [1.6.0] - 2026-12-19
+
+### Added
+- **Incremental Sync & Auto-Deduplication**: Re-importing a book updates the existing Markdown note in place, appending only new highlights right before your Book Review section while preserving all manual edits and skipping duplicates.
+- **Flexible Custom Prefixes (Any Language)**: Shorthand prefix rules now support up to 12 characters—single letters (`Q`, `L`), multi-letter codes (`TODO`), Chinese or any non-ASCII keywords (`疑问`, `核心`), and emojis.
+- **Native Highlight Color Fallback**: Automatically maps Kindle's native 4 highlight colors (Yellow, Pink, Blue, Orange) and Thorium Reader colors to your configured labels whenever no explicit prefix is written in the note.
+- **Optional Highlight Numbering**: Add sequential (`[#1]`, `[#2]`) or per-prefix (`[Q1]`, `[L1]`) anchor badges to highlights to pair with handwritten paper notebooks or external notes.
+- **Release Quality & Attestation**: Automated GitHub build provenance attestation for all release assets (`main.js`, `manifest.json`, `styles.css`) and structured release notes.
+
+### Improved
+- **Newer Kindle App HTML Tolerance**: Whitespace- and case-tolerant inline style parsing (`font-size: 14pt`, `padding-top: 0.5em`, etc.).
+- **Expanded Multi-Language Support**: Added Traditional Chinese, Korean, Russian, Dutch, Turkish, and Polish highlight/note/bookmark/location parsing.
+- **Automatic GB18030 Encoding Fallback**: Automatically recovers legacy GBK/GB18030 Chinese `.txt`/`.html` exports when UTF-8 decoding produces replacement characters.
+
+## [1.5.1] - 2026-12-19
+
+### Fixed
+- Hardened filename sanitization against long titles (>80 chars), control characters, `#^[]`, leading/trailing dots, and Windows reserved device names (`CON`, `PRN`, etc.).
+- Added case-insensitive duplicate file checks and surfaced detailed error messages on import failure.
+
+## [1.5.0] - 2026-12-19
+
+### Added
+- Full multi-reader support: Kindle Legacy & New HTML, Kindle USB `My Clippings.txt` (with shorthand parity and auto-deduplication), Readest (`.md`), Thorium Reader (`.annotation` JSON & `.html`), Onyx Boox (`.txt`), and plain text.
+- Safe Markdown customization: YAML frontmatter Properties, Callout folding, pure Markdown label styles, multi-line-safe note formatting, and Live Markdown Preview in Settings.

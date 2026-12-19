@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build-and-release:
@@ -21,12 +23,12 @@ jobs:
           node-version: '20'
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci || npm install
 
       - name: Build plugin
         run: npm run build
 
-      - name: Verify release assets exist
+      - name: Verify release assets and manifest
         run: |
           test -f main.js
           test -f manifest.json
@@ -38,11 +40,39 @@ jobs:
             exit 1
           fi
 
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          node -e '
+            const fs = require("fs");
+            const tag = process.env.GITHUB_REF_NAME;
+            let notes = "";
+            if (fs.existsSync("CHANGELOG.md")) {
+              const raw = fs.readFileSync("CHANGELOG.md", "utf8");
+              const escaped = tag.replace(/\./g, "\\.");
+              const re = new RegExp(`## \\[${escaped}\\][^\\n]*\\n([\\s\\S]*?)(?=\\n## \\[|$)`);
+              const m = raw.match(re);
+              if (m && m[1].trim()) notes = m[1].trim();
+            }
+            if (!notes) {
+              notes = `Release ${tag} of Kindle Transformation.\n\nSee the repository README and commit history for full details.`;
+            }
+            fs.writeFileSync("release-notes.md", notes + "\n", "utf8");
+          '
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
+          body_path: release-notes.md
           generate_release_notes: true
           files: |
             main.js
