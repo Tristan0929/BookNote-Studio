@@ -137,8 +137,13 @@ function sanitizeFileName(rawName) {
     let cleaned = (rawName || '')
         .replace(/\.(html?|txt|md|annotation|json|mrexpt)$/i, '')
         .replace(/\s*-\s*Notebook$/i, '')
-        .replace(/[\u0000-\u001F\u007F]/g, ' ')
-        .replace(/[\\/:*?"<>|#^\[\]]/g, '-')
+        .split('')
+        .map((ch) => {
+        const code = ch.charCodeAt(0);
+        return code <= 31 || code === 127 ? ' ' : ch;
+    })
+        .join('')
+        .replace(/[\\/:*?"<>|#^[\]]/g, '-')
         .replace(/\s+/g, ' ')
         .replace(/^[.\s-]+|[.\s]+$/g, '')
         .trim();
@@ -318,13 +323,13 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
         await this.loadSettings();
         this.registerView(exports.VIEW_TYPE_EXTERNAL_WORKBENCH, (leaf) => new ExternalNoteWorkbenchView(leaf, this));
         this.addRibbonIcon('book', 'BookNote Studio', () => {
-            this.openWorkbench();
+            void this.openWorkbench();
         });
         this.addCommand({
             id: 'open-external-workbench',
-            name: 'Open BookNote Studio',
+            name: 'Open Studio',
             callback: () => {
-                this.openWorkbench();
+                void this.openWorkbench();
             }
         });
         this.addCommand({
@@ -339,12 +344,12 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
     async openWorkbench() {
         const existing = this.app.workspace.getLeavesOfType(exports.VIEW_TYPE_EXTERNAL_WORKBENCH);
         if (existing.length > 0) {
-            this.app.workspace.revealLeaf(existing[0]);
+            await this.app.workspace.revealLeaf(existing[0]);
             return;
         }
         const leaf = this.app.workspace.getLeaf('tab');
         await leaf.setViewState({ type: exports.VIEW_TYPE_EXTERNAL_WORKBENCH, active: true });
-        this.app.workspace.revealLeaf(leaf);
+        await this.app.workspace.revealLeaf(leaf);
     }
     async loadSettings() {
         const saved = await this.loadData();
@@ -808,7 +813,7 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
                 pendingThought = [];
                 continue;
             }
-            if (/^\d{4}[\/.-]\d{1,2}[\/.-]\d{1,2}\s*发表想法/.test(t) || /^发表想法[:：]?$/.test(t)) {
+            if (/^\d{4}[/.-]\d{1,2}[/.-]\d{1,2}\s*发表想法/.test(t) || /^发表想法[:：]?$/.test(t)) {
                 inThought = true;
                 pendingThought = [];
                 continue;
@@ -1646,7 +1651,7 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
             if (!upper.startsWith(key))
                 continue;
             const nextChar = cleaned.charAt(key.length);
-            const isNonAscii = /[^\x00-\x7F]/.test(key);
+            const isNonAscii = Array.from(key).some((ch) => ch.charCodeAt(0) > 127);
             const allowImmediateFollow = isNonAscii && (key.length >= 2 || !/[a-z0-9]/i.test(key));
             if (cleaned.length === key.length || boundaryChars.has(nextChar) || allowImmediateFollow) {
                 let content = cleaned.substring(key.length).trim();
@@ -1807,12 +1812,11 @@ function resolveLanguage(pref) {
         return pref;
     let locale = 'en';
     try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-            const obsLang = window.localStorage.getItem('language');
-            if (obsLang)
-                locale = obsLang;
+        const obsLang = typeof obsidian_1.getLanguage === 'function' ? (0, obsidian_1.getLanguage)() : '';
+        if (obsLang) {
+            locale = obsLang;
         }
-        if (locale === 'en' && typeof navigator !== 'undefined' && navigator.language) {
+        else if (typeof navigator !== 'undefined' && navigator.language) {
             locale = navigator.language;
         }
     }
@@ -2991,10 +2995,10 @@ function mapWordColorToNative(colorHexOrName) {
 async function inflateRawBytes(compressed) {
     // 1. Prefer Node.js zlib on desktop (fast, synchronous, zero stream backpressure deadlocks)
     try {
-        const nodeRequire = globalThis.require ||
-            (typeof window !== 'undefined'
-                ? window.require
-                : undefined);
+        const winRequire = typeof window !== 'undefined'
+            ? window.require
+            : undefined;
+        const nodeRequire = winRequire || (typeof require === 'function' ? require : undefined);
         if (typeof nodeRequire === 'function') {
             const zlib = nodeRequire('zlib');
             if (typeof (zlib === null || zlib === void 0 ? void 0 : zlib.inflateRawSync) === 'function') {
@@ -3007,7 +3011,7 @@ async function inflateRawBytes(compressed) {
         // Fall through to Web Streams DecompressionStream (e.g., mobile Capacitor WebView)
     }
     // 2. Deadlock-free Web Streams DecompressionStream (pipeThrough + Response drains concurrently)
-    const g = globalThis;
+    const g = (typeof window !== 'undefined' ? window : {});
     if (typeof g.DecompressionStream === 'function') {
         const blob = new Blob([compressed.slice()]);
         const decompressedStream = blob.stream().pipeThrough(new g.DecompressionStream('deflate-raw'));
@@ -4048,7 +4052,7 @@ class BackupManagerModal extends obsidian_1.Modal {
             });
             clearBookBtn.onclick = async () => {
                 for (const f of bookBackups) {
-                    await this.app.vault.trash(f, true);
+                    await this.app.fileManager.trashFile(f);
                 }
                 new obsidian_1.Notice(`🧹 已将本书 ${bookBackups.length} 份备份移入系统回收站（可恢复）。`);
                 await this.onChanged();
@@ -4062,7 +4066,7 @@ class BackupManagerModal extends obsidian_1.Modal {
             });
             clearAllBtn.onclick = async () => {
                 for (const f of allBackups) {
-                    await this.app.vault.trash(f, true);
+                    await this.app.fileManager.trashFile(f);
                 }
                 new obsidian_1.Notice(`🗑️ 已将全部 ${allBackups.length} 份备份移入系统回收站（可恢复）。`);
                 await this.onChanged();
@@ -4108,7 +4112,7 @@ class BackupManagerModal extends obsidian_1.Modal {
             };
             const delBtn = rowBtns.createEl('button', { text: '删除', cls: 'kt-wb-mini-btn' });
             delBtn.onclick = async () => {
-                await this.app.vault.trash(file, true);
+                await this.app.fileManager.trashFile(file);
                 new obsidian_1.Notice(`已将备份移入回收站：${file.basename}`);
                 await this.onChanged();
                 this.render();
@@ -4270,48 +4274,6 @@ function mergeOcrLinesByNumbering(rawText) {
     return blocks.join('\n\n');
 }
 exports.mergeOcrLinesByNumbering = mergeOcrLinesByNumbering;
-async function readClipboardImages() {
-    var _a, _b;
-    const files = [];
-    // 1. Electron desktop clipboard (instant, zero browser permission prompt)
-    try {
-        const nodeRequire = window.require;
-        if (nodeRequire) {
-            const electron = nodeRequire('electron');
-            const img = (_b = (_a = electron === null || electron === void 0 ? void 0 : electron.clipboard) === null || _a === void 0 ? void 0 : _a.readImage) === null || _b === void 0 ? void 0 : _b.call(_a);
-            if (img && !img.isEmpty()) {
-                const pngBytes = img.toPNG();
-                if (pngBytes && pngBytes.length > 0) {
-                    const ab = pngBytes.buffer.slice(pngBytes.byteOffset, pngBytes.byteOffset + pngBytes.byteLength);
-                    files.push(new File([ab], `clipboard-${Date.now()}.png`, { type: 'image/png' }));
-                    return files;
-                }
-            }
-        }
-    }
-    catch (_c) {
-        // fall through to Web Clipboard API
-    }
-    // 2. Web Clipboard API fallback
-    try {
-        const navClip = navigator.clipboard;
-        if (navClip === null || navClip === void 0 ? void 0 : navClip.read) {
-            const items = await navClip.read();
-            for (const item of items) {
-                const imgType = item.types.find((t) => t.startsWith('image/'));
-                if (imgType) {
-                    const blob = await item.getType(imgType);
-                    const ext = imgType.split('/')[1] || 'png';
-                    files.push(new File([blob], `clipboard-${Date.now()}.${ext}`, { type: imgType }));
-                }
-            }
-        }
-    }
-    catch (_d) {
-        // ignore permission errors
-    }
-    return files;
-}
 async function runLocalOsOcr(bytes, ext) {
     if (!obsidian_1.Platform.isDesktop) {
         throw new Error('移动端不支持本机离线 OCR，请在设置或弹窗中切换为视觉大模型 API。');
@@ -4789,7 +4751,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         this.backupBeforeWrite = this.plugin.settings.backupBeforeModify;
         this.registerDomEvent(document, 'paste', (e) => {
             var _a;
-            if (this.app.workspace.activeLeaf !== this.leaf)
+            if (this.app.workspace.getActiveViewOfType(ExternalNoteWorkbenchView) !== this)
                 return;
             if (document.querySelector('.modal-container'))
                 return;

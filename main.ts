@@ -1,4 +1,4 @@
-import { App, FuzzySuggestModal, ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, normalizePath, requestUrl } from 'obsidian';
+import { App, FuzzySuggestModal, ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, getLanguage, normalizePath, requestUrl } from 'obsidian';
 
 interface ColorLabelRule {
 	letter: string;
@@ -258,8 +258,13 @@ function sanitizeFileName(rawName: string): string {
 	let cleaned = (rawName || '')
 		.replace(/\.(html?|txt|md|annotation|json|mrexpt)$/i, '')
 		.replace(/\s*-\s*Notebook$/i, '')
-		.replace(/[\u0000-\u001F\u007F]/g, ' ')
-		.replace(/[\\/:*?"<>|#^\[\]]/g, '-')
+		.split('')
+		.map((ch) => {
+			const code = ch.charCodeAt(0);
+			return code <= 31 || code === 127 ? ' ' : ch;
+		})
+		.join('')
+		.replace(/[\\/:*?"<>|#^[\]]/g, '-')
 		.replace(/\s+/g, ' ')
 		.replace(/^[.\s-]+|[.\s]+$/g, '')
 		.trim();
@@ -455,14 +460,14 @@ export default class KindleTransformationPlugin extends Plugin {
 		);
 
 		this.addRibbonIcon('book', 'BookNote Studio', () => {
-			this.openWorkbench();
+			void this.openWorkbench();
 		});
 
 		this.addCommand({
 			id: 'open-external-workbench',
-			name: 'Open BookNote Studio',
+			name: 'Open Studio',
 			callback: () => {
-				this.openWorkbench();
+				void this.openWorkbench();
 			}
 		});
 
@@ -480,12 +485,12 @@ export default class KindleTransformationPlugin extends Plugin {
 	async openWorkbench() {
 		const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_EXTERNAL_WORKBENCH);
 		if (existing.length > 0) {
-			this.app.workspace.revealLeaf(existing[0]);
+			await this.app.workspace.revealLeaf(existing[0]);
 			return;
 		}
 		const leaf = this.app.workspace.getLeaf('tab');
 		await leaf.setViewState({ type: VIEW_TYPE_EXTERNAL_WORKBENCH, active: true });
-		this.app.workspace.revealLeaf(leaf);
+		await this.app.workspace.revealLeaf(leaf);
 	}
 
 	async loadSettings() {
@@ -1002,7 +1007,7 @@ export default class KindleTransformationPlugin extends Plugin {
 				continue;
 			}
 
-			if (/^\d{4}[\/.-]\d{1,2}[\/.-]\d{1,2}\s*发表想法/.test(t) || /^发表想法[:：]?$/.test(t)) {
+			if (/^\d{4}[/.-]\d{1,2}[/.-]\d{1,2}\s*发表想法/.test(t) || /^发表想法[:：]?$/.test(t)) {
 				inThought = true;
 				pendingThought = [];
 				continue;
@@ -1928,7 +1933,7 @@ export default class KindleTransformationPlugin extends Plugin {
 		for (const key of sortedKeys) {
 			if (!upper.startsWith(key)) continue;
 			const nextChar = cleaned.charAt(key.length);
-			const isNonAscii = /[^\x00-\x7F]/.test(key);
+			const isNonAscii = Array.from(key).some((ch) => ch.charCodeAt(0) > 127);
 			const allowImmediateFollow = isNonAscii && (key.length >= 2 || !/[a-z0-9]/i.test(key));
 
 			if (cleaned.length === key.length || boundaryChars.has(nextChar) || allowImmediateFollow) {
@@ -2205,11 +2210,10 @@ function resolveLanguage(pref: PluginLanguage): ResolvedLanguage {
 	if (pref !== 'auto') return pref;
 	let locale = 'en';
 	try {
-		if (typeof window !== 'undefined' && window.localStorage) {
-			const obsLang = window.localStorage.getItem('language');
-			if (obsLang) locale = obsLang;
-		}
-		if (locale === 'en' && typeof navigator !== 'undefined' && navigator.language) {
+		const obsLang = typeof getLanguage === 'function' ? getLanguage() : '';
+		if (obsLang) {
+			locale = obsLang;
+		} else if (typeof navigator !== 'undefined' && navigator.language) {
 			locale = navigator.language;
 		}
 	} catch {
@@ -3494,11 +3498,11 @@ function mapWordColorToNative(colorHexOrName: string): NativeColorKey | undefine
 async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
 	// 1. Prefer Node.js zlib on desktop (fast, synchronous, zero stream backpressure deadlocks)
 	try {
-		const nodeRequire =
-			(globalThis as unknown as { require?: (m: string) => Record<string, unknown> }).require ||
-			(typeof window !== 'undefined'
+		const winRequire =
+			typeof window !== 'undefined'
 				? (window as unknown as { require?: (m: string) => Record<string, unknown> }).require
-				: undefined);
+				: undefined;
+		const nodeRequire = winRequire || (typeof require === 'function' ? (require as unknown as (m: string) => Record<string, unknown>) : undefined);
 		if (typeof nodeRequire === 'function') {
 			const zlib = nodeRequire('zlib') as {
 				inflateRawSync?: (buf: Uint8Array) => Uint8Array;
@@ -3513,7 +3517,7 @@ async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
 	}
 
 	// 2. Deadlock-free Web Streams DecompressionStream (pipeThrough + Response drains concurrently)
-	const g = globalThis as unknown as {
+	const g = (typeof window !== 'undefined' ? window : {}) as unknown as {
 		DecompressionStream?: new (format: string) => ReadableWritablePair<Uint8Array, Uint8Array>;
 	};
 	if (typeof g.DecompressionStream === 'function') {
@@ -4650,7 +4654,7 @@ class BackupManagerModal extends Modal {
 			});
 			clearBookBtn.onclick = async () => {
 				for (const f of bookBackups) {
-					await this.app.vault.trash(f, true);
+					await this.app.fileManager.trashFile(f);
 				}
 				new Notice(`🧹 已将本书 ${bookBackups.length} 份备份移入系统回收站（可恢复）。`);
 				await this.onChanged();
@@ -4665,7 +4669,7 @@ class BackupManagerModal extends Modal {
 			});
 			clearAllBtn.onclick = async () => {
 				for (const f of allBackups) {
-					await this.app.vault.trash(f, true);
+					await this.app.fileManager.trashFile(f);
 				}
 				new Notice(`🗑️ 已将全部 ${allBackups.length} 份备份移入系统回收站（可恢复）。`);
 				await this.onChanged();
@@ -4714,7 +4718,7 @@ class BackupManagerModal extends Modal {
 			};
 			const delBtn = rowBtns.createEl('button', { text: '删除', cls: 'kt-wb-mini-btn' });
 			delBtn.onclick = async () => {
-				await this.app.vault.trash(file, true);
+				await this.app.fileManager.trashFile(file);
 				new Notice(`已将备份移入回收站：${file.basename}`);
 				await this.onChanged();
 				this.render();
@@ -4881,51 +4885,6 @@ export function mergeOcrLinesByNumbering(rawText: string): string {
 	return blocks.join('\n\n');
 }
 
-async function readClipboardImages(): Promise<File[]> {
-	const files: File[] = [];
-	// 1. Electron desktop clipboard (instant, zero browser permission prompt)
-	try {
-		const nodeRequire = (window as unknown as { require?: (mod: string) => Record<string, unknown> }).require;
-		if (nodeRequire) {
-			const electron = nodeRequire('electron') as {
-				clipboard?: {
-					readImage: () => { isEmpty: () => boolean; toPNG: () => Uint8Array };
-				};
-			};
-			const img = electron?.clipboard?.readImage?.();
-			if (img && !img.isEmpty()) {
-				const pngBytes = img.toPNG();
-				if (pngBytes && pngBytes.length > 0) {
-					const ab = pngBytes.buffer.slice(pngBytes.byteOffset, pngBytes.byteOffset + pngBytes.byteLength) as ArrayBuffer;
-					files.push(new File([ab], `clipboard-${Date.now()}.png`, { type: 'image/png' }));
-					return files;
-				}
-			}
-		}
-	} catch {
-		// fall through to Web Clipboard API
-	}
-	// 2. Web Clipboard API fallback
-	try {
-		const navClip = navigator.clipboard as unknown as {
-			read?: () => Promise<Array<{ types: string[]; getType: (t: string) => Promise<Blob> }>>;
-		};
-		if (navClip?.read) {
-			const items = await navClip.read();
-			for (const item of items) {
-				const imgType = item.types.find((t) => t.startsWith('image/'));
-				if (imgType) {
-					const blob = await item.getType(imgType);
-					const ext = imgType.split('/')[1] || 'png';
-					files.push(new File([blob], `clipboard-${Date.now()}.${ext}`, { type: imgType }));
-				}
-			}
-		}
-	} catch {
-		// ignore permission errors
-	}
-	return files;
-}
 
 async function runLocalOsOcr(bytes: Uint8Array, ext: string): Promise<string> {
 	if (!Platform.isDesktop) {
@@ -5463,7 +5422,7 @@ class ExternalNoteWorkbenchView extends ItemView {
 	async onOpen() {
 		this.backupBeforeWrite = this.plugin.settings.backupBeforeModify;
 		this.registerDomEvent(document, 'paste', (e: ClipboardEvent) => {
-			if (this.app.workspace.activeLeaf !== this.leaf) return;
+			if (this.app.workspace.getActiveViewOfType(ExternalNoteWorkbenchView) !== this) return;
 			if (document.querySelector('.modal-container')) return;
 			const target = e.target as HTMLElement | null;
 			if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)) return;
