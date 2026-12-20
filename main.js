@@ -99,6 +99,58 @@ const BOOKMARK_KEYWORDS = [
     'yer işareti',
     'zakładka'
 ];
+function asRecord(val) {
+    return val && typeof val === 'object' && !Array.isArray(val) ? val : null;
+}
+function isOneOf(val, allowed) {
+    return typeof val === 'string' && allowed.includes(val);
+}
+function collectMarkdownFilesInFolder(folder, skipBackups = false) {
+    const result = [];
+    for (const child of folder.children) {
+        if (child instanceof obsidian_1.TFile) {
+            if (child.extension === 'md')
+                result.push(child);
+        }
+        else if (child instanceof obsidian_1.TFolder) {
+            if (skipBackups && child.name === '_kt-backups')
+                continue;
+            result.push(...collectMarkdownFilesInFolder(child, skipBackups));
+        }
+    }
+    return result;
+}
+function collectBackupFilesInFolder(folder) {
+    const result = [];
+    for (const child of folder.children) {
+        if (child instanceof obsidian_1.TFolder) {
+            if (child.name === '_kt-backups') {
+                result.push(...collectMarkdownFilesInFolder(child, false));
+            }
+            else {
+                result.push(...collectBackupFilesInFolder(child));
+            }
+        }
+    }
+    return result;
+}
+function findFileCaseInsensitive(app, candidatePath) {
+    const direct = app.vault.getAbstractFileByPath(candidatePath);
+    if (direct instanceof obsidian_1.TFile)
+        return direct;
+    const slashIdx = candidatePath.lastIndexOf('/');
+    const parentPath = slashIdx >= 0 ? candidatePath.slice(0, slashIdx) : '';
+    const parentAbs = parentPath ? app.vault.getAbstractFileByPath(parentPath) : app.vault.getRoot();
+    if (!(parentAbs instanceof obsidian_1.TFolder))
+        return null;
+    const lowerCandidate = candidatePath.toLowerCase();
+    for (const child of parentAbs.children) {
+        if (child instanceof obsidian_1.TFile && child.path.toLowerCase() === lowerCandidate) {
+            return child;
+        }
+    }
+    return null;
+}
 function cloneColorMap(rules) {
     return rules.map((r) => ({
         letter: r.letter,
@@ -352,44 +404,69 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
         await this.app.workspace.revealLeaf(leaf);
     }
     async loadSettings() {
-        const saved = await this.loadData();
-        const validColorMap = saved && Array.isArray(saved.colorMap) && saved.colorMap.length > 0
-            ? saved.colorMap
-                .filter((item) => Boolean(item) &&
-                typeof item.letter === 'string' &&
-                typeof item.color === 'string' &&
-                typeof item.label === 'string')
-                .map((item) => ({
-                letter: item.letter.trim().slice(0, 12),
-                color: sanitizeHexColor(item.color),
-                label: item.label.trim()
-            }))
-                .filter((item) => item.letter.length > 0)
+        const rawLoaded = await this.loadData();
+        const saved = asRecord(rawLoaded);
+        const rawColorMap = saved && Array.isArray(saved.colorMap) ? saved.colorMap : null;
+        const validColorMap = rawColorMap && rawColorMap.length > 0
+            ? rawColorMap
+                .map((item) => {
+                const rec = asRecord(item);
+                if (!rec || typeof rec.letter !== 'string' || typeof rec.color !== 'string' || typeof rec.label !== 'string') {
+                    return null;
+                }
+                const letter = rec.letter.trim().slice(0, 12);
+                if (!letter)
+                    return null;
+                return {
+                    letter,
+                    color: sanitizeHexColor(rec.color),
+                    label: rec.label.trim()
+                };
+            })
+                .filter((item) => item !== null)
             : cloneColorMap(DEFAULT_COLOR_MAP);
-        const savedNative = (saved === null || saved === void 0 ? void 0 : saved.nativeColorMap) || {};
+        const savedNative = asRecord(saved === null || saved === void 0 ? void 0 : saved.nativeColorMap);
         const nativeColorMap = {
-            yellow: typeof savedNative.yellow === 'string'
+            yellow: typeof (savedNative === null || savedNative === void 0 ? void 0 : savedNative.yellow) === 'string'
                 ? savedNative.yellow.trim().slice(0, 12)
                 : DEFAULT_NATIVE_COLOR_MAP.yellow,
-            pink: typeof savedNative.pink === 'string'
+            pink: typeof (savedNative === null || savedNative === void 0 ? void 0 : savedNative.pink) === 'string'
                 ? savedNative.pink.trim().slice(0, 12)
                 : DEFAULT_NATIVE_COLOR_MAP.pink,
-            blue: typeof savedNative.blue === 'string'
+            blue: typeof (savedNative === null || savedNative === void 0 ? void 0 : savedNative.blue) === 'string'
                 ? savedNative.blue.trim().slice(0, 12)
                 : DEFAULT_NATIVE_COLOR_MAP.blue,
-            orange: typeof savedNative.orange === 'string'
+            orange: typeof (savedNative === null || savedNative === void 0 ? void 0 : savedNative.orange) === 'string'
                 ? savedNative.orange.trim().slice(0, 12)
                 : DEFAULT_NATIVE_COLOR_MAP.orange
         };
-        const migratedBehavior = VALID_EXISTING_BEHAVIORS.includes(saved === null || saved === void 0 ? void 0 : saved.existingNoteBehavior)
+        const migratedBehavior = isOneOf(saved === null || saved === void 0 ? void 0 : saved.existingNoteBehavior, VALID_EXISTING_BEHAVIORS)
             ? saved.existingNoteBehavior
             : typeof (saved === null || saved === void 0 ? void 0 : saved.updateExistingNotes) === 'boolean'
                 ? saved.updateExistingNotes
                     ? 'incremental'
                     : 'create-copy'
                 : DEFAULT_SETTINGS.existingNoteBehavior;
+        const rawMeta = asRecord(saved === null || saved === void 0 ? void 0 : saved.bookShelfMeta);
+        const bookShelfMeta = {};
+        if (rawMeta) {
+            for (const [k, v] of Object.entries(rawMeta)) {
+                const entry = asRecord(v);
+                if (!entry)
+                    continue;
+                const meta = {};
+                if (entry.status === 'reading' || entry.status === 'reviewing' || entry.status === 'done') {
+                    meta.status = entry.status;
+                }
+                if (typeof entry.coverUrl === 'string')
+                    meta.coverUrl = entry.coverUrl;
+                if (typeof entry.coverTheme === 'string')
+                    meta.coverTheme = entry.coverTheme;
+                bookShelfMeta[k] = meta;
+            }
+        }
         this.settings = {
-            language: VALID_LANGUAGES.includes(saved === null || saved === void 0 ? void 0 : saved.language) ? saved.language : DEFAULT_SETTINGS.language,
+            language: isOneOf(saved === null || saved === void 0 ? void 0 : saved.language, VALID_LANGUAGES) ? saved.language : DEFAULT_SETTINGS.language,
             defaultFolder: typeof (saved === null || saved === void 0 ? void 0 : saved.defaultFolder) === 'string' ? saved.defaultFolder : DEFAULT_SETTINGS.defaultFolder,
             openAfterImport: typeof (saved === null || saved === void 0 ? void 0 : saved.openAfterImport) === 'boolean' ? saved.openAfterImport : DEFAULT_SETTINGS.openAfterImport,
             existingNoteBehavior: migratedBehavior,
@@ -403,14 +480,14 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
             defaultTags: typeof (saved === null || saved === void 0 ? void 0 : saved.defaultTags) === 'string' ? saved.defaultTags : DEFAULT_SETTINGS.defaultTags,
             notesHeading: typeof (saved === null || saved === void 0 ? void 0 : saved.notesHeading) === 'string' ? saved.notesHeading : DEFAULT_SETTINGS.notesHeading,
             reviewHeading: typeof (saved === null || saved === void 0 ? void 0 : saved.reviewHeading) === 'string' ? saved.reviewHeading : DEFAULT_SETTINGS.reviewHeading,
-            layoutMode: VALID_LAYOUT_MODES.includes(saved === null || saved === void 0 ? void 0 : saved.layoutMode) ? saved.layoutMode : DEFAULT_SETTINGS.layoutMode,
+            layoutMode: isOneOf(saved === null || saved === void 0 ? void 0 : saved.layoutMode, VALID_LAYOUT_MODES) ? saved.layoutMode : DEFAULT_SETTINGS.layoutMode,
             calloutType: typeof (saved === null || saved === void 0 ? void 0 : saved.calloutType) === 'string'
                 ? sanitizeCalloutType(saved.calloutType)
                 : DEFAULT_SETTINGS.calloutType,
-            calloutFold: VALID_CALLOUT_FOLDS.includes(saved === null || saved === void 0 ? void 0 : saved.calloutFold) ? saved.calloutFold : DEFAULT_SETTINGS.calloutFold,
-            labelStyle: VALID_LABEL_STYLES.includes(saved === null || saved === void 0 ? void 0 : saved.labelStyle) ? saved.labelStyle : DEFAULT_SETTINGS.labelStyle,
-            noteStyle: VALID_NOTE_STYLES.includes(saved === null || saved === void 0 ? void 0 : saved.noteStyle) ? saved.noteStyle : DEFAULT_SETTINGS.noteStyle,
-            highlightNumbering: VALID_NUMBERING_MODES.includes(saved === null || saved === void 0 ? void 0 : saved.highlightNumbering)
+            calloutFold: isOneOf(saved === null || saved === void 0 ? void 0 : saved.calloutFold, VALID_CALLOUT_FOLDS) ? saved.calloutFold : DEFAULT_SETTINGS.calloutFold,
+            labelStyle: isOneOf(saved === null || saved === void 0 ? void 0 : saved.labelStyle, VALID_LABEL_STYLES) ? saved.labelStyle : DEFAULT_SETTINGS.labelStyle,
+            noteStyle: isOneOf(saved === null || saved === void 0 ? void 0 : saved.noteStyle, VALID_NOTE_STYLES) ? saved.noteStyle : DEFAULT_SETTINGS.noteStyle,
+            highlightNumbering: isOneOf(saved === null || saved === void 0 ? void 0 : saved.highlightNumbering, VALID_NUMBERING_MODES)
                 ? saved.highlightNumbering
                 : DEFAULT_SETTINGS.highlightNumbering,
             highlightIcon: typeof (saved === null || saved === void 0 ? void 0 : saved.highlightIcon) === 'string' ? saved.highlightIcon : DEFAULT_SETTINGS.highlightIcon,
@@ -420,12 +497,12 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
                 : DEFAULT_SETTINGS.useNativeColorFallback,
             nativeColorMap,
             colorMap: validColorMap.length > 0 ? validColorMap : cloneColorMap(DEFAULT_COLOR_MAP),
-            ocrEngine: VALID_OCR_ENGINES.includes(saved === null || saved === void 0 ? void 0 : saved.ocrEngine) ? saved.ocrEngine : DEFAULT_SETTINGS.ocrEngine,
+            ocrEngine: isOneOf(saved === null || saved === void 0 ? void 0 : saved.ocrEngine, VALID_OCR_ENGINES) ? saved.ocrEngine : DEFAULT_SETTINGS.ocrEngine,
             ocrApiEndpoint: typeof (saved === null || saved === void 0 ? void 0 : saved.ocrApiEndpoint) === 'string' ? saved.ocrApiEndpoint : DEFAULT_SETTINGS.ocrApiEndpoint,
             ocrApiKey: typeof (saved === null || saved === void 0 ? void 0 : saved.ocrApiKey) === 'string' ? saved.ocrApiKey : DEFAULT_SETTINGS.ocrApiKey,
             ocrModel: typeof (saved === null || saved === void 0 ? void 0 : saved.ocrModel) === 'string' ? saved.ocrModel : DEFAULT_SETTINGS.ocrModel,
             ocrCustomPrompt: typeof (saved === null || saved === void 0 ? void 0 : saved.ocrCustomPrompt) === 'string' ? saved.ocrCustomPrompt : DEFAULT_SETTINGS.ocrCustomPrompt,
-            bookShelfMeta: (saved === null || saved === void 0 ? void 0 : saved.bookShelfMeta) && typeof saved.bookShelfMeta === 'object' ? { ...saved.bookShelfMeta } : {}
+            bookShelfMeta
         };
     }
     async saveSettings() {
@@ -445,11 +522,7 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
         }
     }
     findExistingFile(candidatePath) {
-        const direct = this.app.vault.getAbstractFileByPath(candidatePath);
-        if (direct instanceof obsidian_1.TFile)
-            return direct;
-        const lowerCandidate = candidatePath.toLowerCase();
-        return this.app.vault.getFiles().find((f) => f.path.toLowerCase() === lowerCandidate) || null;
+        return findFileCaseInsensitive(this.app, candidatePath);
     }
     mergeDocumentIntoContent(existingContent, doc) {
         const normalizedExisting = normalizeForDedup(existingContent);
@@ -542,9 +615,15 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
         return parentPath ? (0, obsidian_1.normalizePath)(`${parentPath}/_kt-backups`) : '_kt-backups';
     }
     getBackupFiles(forBook) {
-        const allBackups = this.app.vault
-            .getMarkdownFiles()
-            .filter((f) => f.path.startsWith('_kt-backups/') || f.path.includes('/_kt-backups/'));
+        const backupFolderPath = this.getBackupFolderPath(forBook);
+        const targetFolder = this.app.vault.getAbstractFileByPath(backupFolderPath);
+        let allBackups = [];
+        if (targetFolder instanceof obsidian_1.TFolder) {
+            allBackups = collectMarkdownFilesInFolder(targetFolder, false);
+        }
+        else if (!forBook && !this.settings.defaultFolder.trim()) {
+            allBackups = collectBackupFilesInFolder(this.app.vault.getRoot());
+        }
         const filtered = forBook
             ? allBackups.filter((f) => f.basename.startsWith(`${forBook.basename}_`))
             : allBackups;
@@ -601,8 +680,7 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
                 const pathExists = (candidate) => {
                     if (this.app.vault.getAbstractFileByPath(candidate))
                         return true;
-                    const lowerCandidate = candidate.toLowerCase();
-                    return this.app.vault.getFiles().some((f) => f.path.toLowerCase() === lowerCandidate);
+                    return findFileCaseInsensitive(this.app, candidate) !== null;
                 };
                 for (const parsed of nonEmptyDocs) {
                     const baseName = sanitizeFileName(parsed.bookTitle || file.name);
@@ -701,8 +779,9 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
             (trimmed.startsWith('{') && (trimmed.includes('"AnnotationSet"') || trimmed.includes('"entries"')))) {
             try {
                 const parsed = JSON.parse(trimmed);
-                if (parsed && Array.isArray(parsed.entries)) {
-                    return [this.parseKOReaderJson(parsed, fileName)];
+                const parsedObj = asRecord(parsed);
+                if (parsedObj && Array.isArray(parsedObj.entries)) {
+                    return [this.parseKOReaderJson(parsedObj, fileName)];
                 }
             }
             catch (_a) {
@@ -1015,62 +1094,73 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
         });
     }
     parseThoriumAnnotationJson(jsonText, fileName) {
-        var _a, _b, _c, _d, _e, _f, _g;
-        const data = JSON.parse(jsonText);
-        const about = (data === null || data === void 0 ? void 0 : data.about) || {};
-        const rawTitle = (typeof about['dc:title'] === 'string' && about['dc:title']) ||
+        const rawData = JSON.parse(jsonText);
+        const data = asRecord(rawData);
+        const about = asRecord(data === null || data === void 0 ? void 0 : data.about);
+        const rawTitle = (typeof (about === null || about === void 0 ? void 0 : about['dc:title']) === 'string' && about['dc:title']) ||
             (typeof (data === null || data === void 0 ? void 0 : data.title) === 'string' && data.title) ||
             sanitizeFileName(fileName);
         let author = '';
-        if (Array.isArray(about['dc:creator'])) {
-            author = about['dc:creator'].filter((v) => typeof v === 'string').join(', ');
+        const rawCreator = about === null || about === void 0 ? void 0 : about['dc:creator'];
+        if (Array.isArray(rawCreator)) {
+            author = rawCreator.filter((v) => typeof v === 'string').join(', ');
         }
-        else if (typeof about['dc:creator'] === 'string') {
-            author = about['dc:creator'];
+        else if (typeof rawCreator === 'string') {
+            author = rawCreator;
         }
         const items = Array.isArray(data === null || data === void 0 ? void 0 : data.items) ? data.items : [];
         const highlights = [];
-        for (const item of items) {
-            if (!item || typeof item !== 'object')
+        for (const rawItem of items) {
+            const item = asRecord(rawItem);
+            if (!item)
                 continue;
             if (item.motivation === 'bookmarking')
                 continue;
             let highlightText = '';
-            const selectors = Array.isArray((_a = item === null || item === void 0 ? void 0 : item.target) === null || _a === void 0 ? void 0 : _a.selector)
-                ? item.target.selector
-                : ((_b = item === null || item === void 0 ? void 0 : item.target) === null || _b === void 0 ? void 0 : _b.selector)
-                    ? [item.target.selector]
+            const target = asRecord(item.target);
+            const rawSelector = target === null || target === void 0 ? void 0 : target.selector;
+            const selectors = Array.isArray(rawSelector)
+                ? rawSelector
+                : rawSelector
+                    ? [rawSelector]
                     : [];
-            for (const sel of selectors) {
+            for (const rawSel of selectors) {
+                const sel = asRecord(rawSel);
                 if (sel && sel.type === 'TextQuoteSelector' && typeof sel.exact === 'string') {
                     highlightText = sel.exact.trim();
                     break;
                 }
             }
             let noteText = '';
-            if (typeof ((_c = item === null || item === void 0 ? void 0 : item.body) === null || _c === void 0 ? void 0 : _c.value) === 'string') {
-                noteText = item.body.value.trim();
+            const bodyObj = asRecord(item.body);
+            if (typeof (bodyObj === null || bodyObj === void 0 ? void 0 : bodyObj.value) === 'string') {
+                noteText = bodyObj.value.trim();
             }
-            else if (Array.isArray(item === null || item === void 0 ? void 0 : item.body)) {
+            else if (Array.isArray(item.body)) {
                 noteText = item.body
-                    .map((b) => (typeof (b === null || b === void 0 ? void 0 : b.value) === 'string' ? b.value.trim() : ''))
+                    .map((rawB) => {
+                    const b = asRecord(rawB);
+                    return typeof (b === null || b === void 0 ? void 0 : b.value) === 'string' ? b.value.trim() : '';
+                })
                     .filter(Boolean)
                     .join('\n');
             }
             // If Thorium annotation has a tag and user didn't already put a prefix in noteText, preserve it cleanly
-            if (!noteText && typeof ((_d = item === null || item === void 0 ? void 0 : item.body) === null || _d === void 0 ? void 0 : _d.tag) === 'string' && item.body.tag.trim()) {
-                noteText = item.body.tag.trim();
+            if (!noteText && typeof (bodyObj === null || bodyObj === void 0 ? void 0 : bodyObj.tag) === 'string' && bodyObj.tag.trim()) {
+                noteText = bodyObj.tag.trim();
             }
             let chapter = '';
-            const headings = (_f = (_e = item === null || item === void 0 ? void 0 : item.target) === null || _e === void 0 ? void 0 : _e.meta) === null || _f === void 0 ? void 0 : _f.headings;
+            const targetMeta = asRecord(target === null || target === void 0 ? void 0 : target.meta);
+            const headings = targetMeta === null || targetMeta === void 0 ? void 0 : targetMeta.headings;
             if (Array.isArray(headings) && headings.length > 0) {
                 const first = headings[0];
-                chapter = typeof first === 'string' ? first.trim() : typeof (first === null || first === void 0 ? void 0 : first.txt) === 'string' ? first.txt.trim() : '';
+                const firstObj = asRecord(first);
+                chapter = typeof first === 'string' ? first.trim() : typeof (firstObj === null || firstObj === void 0 ? void 0 : firstObj.txt) === 'string' ? firstObj.txt.trim() : '';
             }
             else if (typeof headings === 'string') {
                 chapter = headings.trim();
             }
-            const rawColor = typeof ((_g = item === null || item === void 0 ? void 0 : item.body) === null || _g === void 0 ? void 0 : _g.color) === 'string' ? item.body.color : '';
+            const rawColor = typeof (bodyObj === null || bodyObj === void 0 ? void 0 : bodyObj.color) === 'string' ? bodyObj.color : '';
             const color = normalizeNativeColor(rawColor);
             if (highlightText) {
                 highlights.push({
@@ -3906,7 +3996,7 @@ class BookNoteSuggestModal extends obsidian_1.FuzzySuggestModal {
         super(app);
         this.onChoose = onChoose;
         this.setPlaceholder('输入书名或路径搜索已有书笔记（优先显示已导入的高亮笔记）…');
-        const allMd = app.vault.getMarkdownFiles().filter((f) => !f.path.includes('_kt-backups/'));
+        const allMd = collectMarkdownFilesInFolder(app.vault.getRoot(), true);
         this.files = allMd.sort((a, b) => {
             var _a, _b;
             const fmA = (_a = app.metadataCache.getFileCache(a)) === null || _a === void 0 ? void 0 : _a.frontmatter;
@@ -4905,19 +4995,14 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         }
     }
     async refreshBookshelf() {
-        const folderPrefix = this.plugin.settings.defaultFolder
-            ? (0, obsidian_1.normalizePath)(this.plugin.settings.defaultFolder).replace(/\/+$/, '') + '/'
+        const configuredDir = this.plugin.settings.defaultFolder
+            ? (0, obsidian_1.normalizePath)(this.plugin.settings.defaultFolder).replace(/\/+$/, '')
             : '';
-        const mdFiles = this.app.vault
-            .getMarkdownFiles()
-            .filter((f) => {
-            if (f.path.includes('_kt-backups/'))
-                return false;
-            if (folderPrefix)
-                return f.path.startsWith(folderPrefix);
-            return true;
-        })
-            .sort((a, b) => b.stat.mtime - a.stat.mtime);
+        const folderPrefix = configuredDir ? `${configuredDir}/` : '';
+        const rootFolder = configuredDir
+            ? this.app.vault.getAbstractFileByPath(configuredDir)
+            : this.app.vault.getRoot();
+        const mdFiles = (rootFolder instanceof obsidian_1.TFolder ? collectMarkdownFilesInFolder(rootFolder, true) : []).sort((a, b) => b.stat.mtime - a.stat.mtime);
         const found = [];
         for (const file of mdFiles) {
             const content = await this.app.vault.cachedRead(file);
@@ -4975,7 +5060,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         };
         if (!this.shelfLoaded) {
             shelfRoot.createDiv({ cls: 'kt-wb-empty', text: '⏳ 正在扫描你的书笔记…' });
-            this.refreshBookshelf().then(() => this.render());
+            void this.refreshBookshelf().then(() => this.render());
             return;
         }
         const q = this.shelfQuery.trim().toLowerCase();
@@ -5468,6 +5553,25 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                 if (this.targetFile) {
                     await this.app.workspace.getLeaf(false).openFile(this.targetFile);
                 }
+            };
+        }
+        if (this.targetFile || this.highlights.length > 0) {
+            const clearBookBtn = rightHeaderActions.createEl('button', {
+                text: '清空',
+                cls: 'kt-wb-mini-btn',
+                attr: { title: '仅清空当前工作台视图，不会修改或删除原书笔记文件' }
+            });
+            clearBookBtn.onclick = () => {
+                this.targetFile = null;
+                this.highlights = [];
+                this.showExistingNotes = false;
+                this.expandedExistingHlIds.clear();
+                this.collapsedExistingHlIds.clear();
+                for (const c of this.cards) {
+                    c.matchedHighlightId = null;
+                    c.matchReason = undefined;
+                }
+                this.render();
             };
         }
         const rightScroll = rightPane.createDiv({ cls: 'kt-wb-scroll' });

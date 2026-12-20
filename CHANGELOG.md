@@ -1,6 +1,22 @@
 # Changelog
 
-All notable changes to **Kindle Transformation** are documented in this file.
+All notable changes to **BookNote Studio** (formerly *Kindle Transformation*) are documented in this file.
+
+## [2.0.2] - 2026-12-20
+
+### Added
+- **Clear Studio View Button (`清空`) on Right Highlights Canvas**: Added a view-only `清空` button to the right pane header (matching the left inbox) to clear the currently loaded book from the Studio canvas and unbind temporary card links without modifying or deleting the underlying Markdown file.
+- **Evolution Infobook (`docs/infobook.html`)**: Published a standalone editorial infobook documenting the full evolution from *Kindle Transformation v1.0* to *BookNote Studio v2.0*, linked directly from the Live Demo top bar and README.
+
+### Improved
+- **Zero Obsidian Scanner Warnings & Recommendations**:
+  - Replaced `vault.getFiles()` and `vault.getMarkdownFiles()` vault-wide enumeration calls with scoped `TFolder` traversal (`collectMarkdownFilesInFolder` / `findFileCaseInsensitive`).
+  - Eliminated all `@typescript-eslint/no-unsafe-assignment` and `@typescript-eslint/no-unsafe-member-access` warnings in `loadSettings()`, `parseReadingDocuments()`, and `parseThoriumAnnotationJson()` using strict `unknown` type narrowing.
+
+## [2.0.1] - 2026-12-20
+
+### Fixed
+- **Obsidian Community Directory Compliance**: Updated `minAppVersion` to `1.8.7`, removed redundant "Obsidian" from `manifest.json` description, replaced `localStorage` usage and clipboard API calls, and fixed regex control-character and floating-promise warnings.
 
 ## [2.0.0] - 2026-12-19
 

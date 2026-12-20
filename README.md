@@ -2,7 +2,7 @@
 
 **An all-in-one reading notes studio and visual bookshelf for Obsidian** — import highlights from Kindle, WeRead, KOReader, Kobo, Readest, Thorium Reader, Onyx Boox, and Moon+ Reader, align external Word / Markdown / handwritten OCR notes onto your highlights via drag-and-drop, and manage your reading library in Grid or Kanban view.
 
-> **🚀 [Try the Interactive Live Demo (No Installation Required) →](https://tristan0929.github.io/BookNote-Studio/)**
+> **🚀 [Try the Interactive Live Demo (No Installation Required) →](https://tristan0929.github.io/BookNote-Studio/)** · **📘 [Evolution Infobook (v1.0 → v2.0)](docs/infobook.html)** *(also linked from the Live Demo header)*
 >
 > *Upgrading from Kindle Transformation v1.x?* Your plugin ID (`kindle-transformation`) stays identical—update directly inside Obsidian with zero data loss and all settings preserved.
 
@@ -11,13 +11,13 @@
 </p>
 
 <details>
-<summary><strong>🇨🇳 点击展开完整中文使用教程（BookNote Studio v2.0.0）</strong></summary>
+<summary><strong>🇨🇳 点击展开完整中文使用教程（BookNote Studio v2.0.2）</strong></summary>
 
 <br/>
 
 **BookNote Studio**（原 *Kindle Transformation*）是专为 Obsidian 打造的一站式读书笔记 Studio 与可视化书架：支持全平台阅读器书摘统一导入、Word/Markdown/手写拍照 OCR 笔记分屏拖拽对齐、智能层级缩进与可折叠 Callout 排版，以及可视化书架与看板管理。
 
-👉 **[在线免安装体验交互版 Demo](https://tristan0929.github.io/BookNote-Studio/)**
+👉 **[在线免安装体验交互版 Demo](https://tristan0929.github.io/BookNote-Studio/)** · 📘 **[查看 v1.0 → v2.0 完整项目演进手册（Infobook）](docs/infobook.html)**（也可在 Demo 页顶部直接点击「📘 演进手册」打开）
 
 ### 1. 全平台阅读器导入（拖入 / 粘贴统一入口）
 打开 BookNote Studio（点击左侧书本图标或命令面板搜索 `Open BookNote Studio`），直接将导出文件拖入右侧画布，或点击「📥 导入或粘贴书摘」：
