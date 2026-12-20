@@ -1,7 +1,7 @@
 {
   "name": "kindle-transformation",
-  "version": "1.6.2",
-  "description": "Zero-friction shorthand highlight importer for Kindle (HTML & My Clippings.txt), Readest, Thorium Reader, and Onyx Boox.",
+  "version": "2.0.0",
+  "description": "All-in-one reading notes studio for Obsidian: import highlights from Kindle, WeRead, KOReader, Readest, Thorium & Boox, align external/handwritten OCR notes via drag-and-drop, and organize books in a visual Bookshelf & Kanban.",
   "main": "main.js",
   "scripts": {
     "dev": "tsc -p tsconfig.json -w",

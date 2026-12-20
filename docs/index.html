@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BookNote Studio — Interactive Live Demo</title>
+  <style>
+    :root {
+      --bg: #FAF9F6;
+      --surface: #FFFFFF;
+      --surface-2: #F4F1EA;
+      --border: #E5E0D5;
+      --text: #1F2328;
+      --muted: #6E6A63;
+      --accent: #D97706;
+      --accent-soft: #FEF3C7;
+      --accent-hover: #B45309;
+      --green: #15803D;
+      --green-soft: #DCFCE7;
+      --purple: #6D28D9;
+      --purple-soft: #EDE9FE;
+      --radius: 12px;
+      --shadow: 0 2px 10px rgba(31, 35, 40, 0.05);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 24px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: linear-gradient(135deg, #D97706, #F59E0B);
+      color: #fff; display: flex; align-items: center; justify-content: center;
+      font-size: 18px; box-shadow: 0 2px 8px rgba(217, 119, 6, 0.3);
+    }
+    .brand-title { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
+    .brand-badge {
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent-hover);
+    }
+    .nav-tabs {
+      display: flex; background: var(--surface-2); padding: 4px; border-radius: 10px; gap: 4px;
+    }
+    .nav-tab {
+      border: none; background: transparent; padding: 6px 14px; border-radius: 7px;
+      font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; transition: all 0.15s;
+    }
+    .nav-tab.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 500;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      transition: all 0.15s; text-decoration: none;
+    }
+    .btn:hover { background: var(--surface-2); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+    .demo-banner {
+      background: linear-gradient(90deg, #FFFBEB 0%, #FEF3C7 100%);
+      border-bottom: 1px solid #FDE68A; padding: 8px 24px; font-size: 12.5px; color: #92400E;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .container { max-width: 1440px; width: 100%; margin: 0 auto; padding: clamp(12px, 2vw, 24px) clamp(12px, 2.5vw, 28px) 40px; }
+    .wb-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      margin-bottom: 16px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 10px 14px; box-shadow: var(--shadow);
+    }
+    .wb-toolbar-left, .wb-toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .book-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+      background: var(--surface-2); border-radius: 8px; font-size: 13px; font-weight: 600;
+    }
+    select.ctrl-select {
+      border: 1px solid var(--border); background: var(--surface); padding: 6px 10px;
+      border-radius: 8px; font-size: 12.5px; color: var(--text); cursor: pointer;
+    }
+    .workbench { display: grid; grid-template-columns: minmax(360px, 46%) minmax(0, 1fr); gap: clamp(14px, 2vw, 22px); align-items: start; }
+    .custom-title-input {
+      flex: 1; min-width: 0; border: 1px solid transparent; background: rgba(255,255,255,0.65);
+      border-radius: 5px; padding: 3px 7px; font-size: 12.5px; font-weight: 600; color: var(--text);
+    }
+    .custom-title-input:focus { outline: none; border-color: var(--accent); background: #fff; }
+    @media (max-width: 1080px) {
+      .workbench { grid-template-columns: minmax(300px, 45%) minmax(0, 1fr); }
+    }
+    @media (max-width: 860px) {
+      .topbar { height: auto; padding: 10px 14px; flex-wrap: wrap; gap: 10px; }
+      .demo-banner { padding: 8px 14px; }
+      .workbench { grid-template-columns: 1fr; }
+      .panel-body { max-height: none; overflow-y: visible; }
+    }
+    .panel {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; min-width: 0;
+    }
+    .panel-header {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; background: #FCFBF9; gap: 8px;
+    }
+    .panel-title { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+    .panel-body {
+      padding: 14px; display: flex; flex-direction: column; gap: 12px;
+      max-height: calc(100vh - 230px); overflow-y: auto;
+    }
+    .ext-card {
+      border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+      background: #fff; cursor: grab; transition: all 0.15s; position: relative;
+    }
+    .ext-card:hover { border-color: #D97706; box-shadow: 0 3px 12px rgba(217, 119, 6, 0.1); }
+    .ext-card.dragging { opacity: 0.45; transform: scale(0.98); }
+    .ext-card.matched { border-left: 3.5px solid var(--green); background: #FAFFFC; }
+    .ext-card-top {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 6px; margin-bottom: 6px; flex-wrap: wrap;
+    }
+    .tag {
+      font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 6px;
+      background: var(--surface-2); color: var(--muted);
+    }
+    .tag-anchor { background: var(--accent-soft); color: var(--accent-hover); }
+    .tag-matched { background: var(--green-soft); color: var(--green); }
+    .tag-ocr { background: var(--purple-soft); color: var(--purple); }
+    .ext-text { font-size: 13.5px; color: var(--text); white-space: pre-wrap; margin: 4px 0 8px; }
+    .ext-edit-area {
+      width: 100%; min-height: 76px; padding: 8px; border: 1px solid var(--accent);
+      border-radius: 7px; font-family: inherit; font-size: 13px; resize: vertical; margin-bottom: 6px;
+    }
+    .ext-card-footer {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 6px; padding-top: 6px; border-top: 1px dashed var(--border);
+    }
+    .chapter-heading { font-size: 14px; font-weight: 700; color: var(--accent-hover); margin: 6px 0 2px; padding-left: 4px; }
+    .hl-card {
+      border: 1.5px solid var(--border); border-radius: 11px; padding: 14px 16px;
+      background: #fff; transition: all 0.15s;
+    }
+    .hl-card.drag-over { border-color: var(--accent); background: #FFFBEB; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.15); }
+    .hl-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .hl-num { background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 5px; }
+    .hl-type { font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 5px; background: var(--surface-2); color: var(--muted); }
+    .hl-quote { font-size: 14.5px; color: #1F2328; margin: 4px 0 6px; }
+    .hl-drop-hint {
+      font-size: 12px; color: #A09A90; border: 1px dashed var(--border);
+      border-radius: 7px; padding: 6px 10px; margin-top: 8px; text-align: center;
+    }
+    .bound-note { margin-top: 10px; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+    .bound-note.mode-inline { background: #FFFBEB; border-left: 3.5px solid #F59E0B; }
+    .bound-note.mode-callout { background: #F5F3FF; border-left: 3.5px solid #7C3AED; }
+    .bound-note-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; margin-bottom: 4px; font-size: 11.5px; font-weight: 600; color: var(--muted);
+    }
+    .bound-note-body { white-space: pre-wrap; color: var(--text); }
+    .shelf-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px; flex-wrap: wrap; gap: 10px;
+    }
+    .shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+    .book-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      overflow: hidden; box-shadow: var(--shadow); transition: transform 0.15s, box-shadow 0.15s;
+      display: flex; flex-direction: column;
+    }
+    .book-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,0.08); }
+    .book-cover {
+      height: 132px; padding: 16px; color: #fff; display: flex; flex-direction: column;
+      justify-content: flex-end; cursor: pointer;
+    }
+    .book-cover-title { font-weight: 700; font-size: 15px; line-height: 1.3; text-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+    .book-cover-author { font-size: 12px; opacity: 0.85; margin-top: 3px; }
+    .book-card-body { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .book-stats { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+    .kanban-board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    @media (max-width: 860px) { .kanban-board { grid-template-columns: 1fr; } }
+    .kanban-col { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-height: 360px; }
+    .kanban-col-title { font-weight: 700; font-size: 14px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; }
+    .kanban-list { display: flex; flex-direction: column; gap: 12px; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
+      display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface); border-radius: 14px; width: 100%; max-width: 680px;
+      max-height: 88vh; overflow-y: auto; box-shadow: 0 20px 50px rgba(0,0,0,0.2); border: 1px solid var(--border);
+    }
+    .modal-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+    .modal-body { padding: 18px 20px; }
+    .modal-footer { padding: 14px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; background: #FCFBF9; }
+    pre.md-preview {
+      background: #1E1E2E; color: #CDD6F4; padding: 14px 16px; border-radius: 10px;
+      font-size: 12.5px; line-height: 1.6; overflow-x: auto; white-space: pre-wrap; margin: 0;
+    }
+    .toast {
+      position: fixed; bottom: 24px; right: 24px; background: #1F2328; color: #fff;
+      padding: 10px 16px; border-radius: 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+      opacity: 0; transform: translateY(10px); transition: all 0.2s; pointer-events: none; z-index: 60;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">📖</div>
+      <div>
+        <div class="brand-title">BookNote Studio <span class="brand-badge">v2.0 Live Demo</span></div>
+      </div>
+    </div>
+
+    <div class="nav-tabs">
+      <button class="nav-tab active" id="tab-workbench" onclick="switchView('workbench')">✨ Studio</button>
+      <button class="nav-tab" id="tab-bookshelf" onclick="switchView('bookshelf')">📚 书架</button>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="btn" onclick="openOcrModal()">📸 体验手写 OCR</button>
+      <a class="btn btn-primary" href="https://github.com/Tristan0929/Kindle-Transformation/releases" target="_blank" rel="noopener">📦 下载插件</a>
+    </div>
+  </header>
+
+  <div class="demo-banner">
+    <span>💡 <strong>免安装交互体验版</strong>：直接把左侧笔记卡片<strong>拖拽</strong>到右侧高亮上，体验「✨ 智能匹配」、自定义折叠小总结标题、单条内联/折叠切换，或点击「💾 写入书笔记」查看生成的 Obsidian Markdown。</span>
+    <span style="opacity:0.85;">Obsidian Community Plugin · ID: <code>kindle-transformation</code></span>
+  </div>
+
+  <main class="container">
+    <section id="view-workbench">
+      <div class="wb-toolbar">
+        <div class="wb-toolbar-left">
+          <span class="book-pill">📖 《思考，快与慢》（Thinking, Fast and Slow）</span>
+          <span class="tag">Kindle / 微信读书 / KOReader 通用大纲</span>
+        </div>
+        <div class="wb-toolbar-right">
+          <select class="ctrl-select" id="global-mode" onchange="applyGlobalMode(this.value)">
+            <option value="smart">排版模式：智能排版（短内联 / 长折叠）</option>
+            <option value="inline">排版模式：全部内联（可单条覆盖）</option>
+            <option value="callout">排版模式：全部折叠（可单条覆盖）</option>
+          </select>
+          <button class="btn" onclick="autoMatch()">✨ 智能匹配</button>
+          <button class="btn" onclick="resetDemo()">↺ 重置演示</button>
+          <button class="btn btn-primary" onclick="openMarkdownModal()">💾 写入书笔记 (<span id="bound-count">0</span>)</button>
+        </div>
+      </div>
+
+      <div class="workbench">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">📥 笔记收件箱 <span class="tag" id="ext-count">3</span></div>
+            <button class="btn btn-sm" onclick="openOcrModal()">📸 OCR 导入</button>
+          </div>
+          <div class="panel-body" id="ext-list"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">📑 书摘高亮画布 <span class="tag">拖拽左侧卡片至任意高亮</span></div>
+          </div>
+          <div class="panel-body" id="hl-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-bookshelf" class="hidden">
+      <div class="shelf-toolbar">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h2 style="margin:0;font-size:18px;">📚 我的书架</h2>
+          <span class="tag">📁 仅扫描指定文件夹：Reading/Books</span>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm" id="btn-shelf-grid" onclick="setShelfMode('grid')">⊞ 书架网格</button>
+          <button class="btn btn-sm btn-primary" id="btn-shelf-kanban" onclick="setShelfMode('kanban')">📋 看板视图</button>
+        </div>
+      </div>
+      <div id="shelf-container"></div>
+    </section>
+  </main>
+
+  <div class="modal-backdrop" id="ocr-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <strong>📸 纸质书批注 / 手写笔记 OCR（双引擎演示）</strong>
+        <button class="btn btn-sm" onclick="closeModal('ocr-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-top:0;font-size:13px;color:var(--muted);">
+          插件支持 <strong>Mac / Windows / Linux 本地系统 OCR</strong> 与 <strong>AI 视觉大模型（智谱 GLM-4V-Flash 免费 / 硅基流动 Qwen2.5-VL / Gemini / 本地 Ollama）</strong>，并自动按序号 <code>① ② ③</code> 或 <code>1. 2.</code> 合并断行。
+        </p>
+        <div style="background:var(--surface-2);border:1px dashed var(--border);border-radius:10px;padding:12px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <span style="font-size:13px;">📄 模拟样本：<code>纸质书手写边注_第4章.jpg</code>（含连笔手写 + 序号 ① ②）</span>
+          <button class="btn btn-sm btn-primary" onclick="simulateOcrRun()">⚡ 运行 AI 视觉识别</button>
+        </div>
+        <label style="font-size:12px;font-weight:600;color:var(--muted);display:block;margin-bottom:6px;">识别结果（支持导入前直接校对，删除图片不会误清下方文本）：</label>
+        <textarea id="ocr-textarea" class="ext-edit-area" style="min-height:110px;" placeholder="点击上方「⚡ 运行 AI 视觉识别」体验手写体按序号自动合并效果..."></textarea>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="document.getElementById('ocr-textarea').value=''">🗑️ 清空文本</button>
+        <button class="btn" onclick="closeModal('ocr-modal')">取消</button>
+        <button class="btn btn-primary" onclick="importOcrResult()">📝 解析为外部笔记卡片</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="md-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <strong>💾 将写入 Obsidian 笔记的 Markdown 预览</strong>
+        <button class="btn btn-sm" onclick="closeModal('md-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-top:0;font-size:13px;color:var(--muted);">
+          短评自动内联高亮，长段思考自动收起为 Obsidian 可折叠 Callout（并带去重指纹，重复写入不产生副本）：
+        </p>
+        <pre class="md-preview" id="md-output"></pre>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="copyMarkdown()">📋 复制 Markdown</button>
+        <button class="btn btn-primary" onclick="closeModal('md-modal')">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const INITIAL_EXT = [
+      { id: 'ext-1', source: 'Apple Notes', anchor: '#1', text: '双系统模型是全书总纲：系统1快而直觉，系统2慢而费力，后面所有认知偏差都由此展开。', targetId: null, modeOverride: null },
+      { id: 'ext-2', source: 'Word (.docx)', anchor: 'Q2', text: '启发式替代（Heuristic Substitution）本质上是大脑的“偷懒换题”机制：把难回答的概率题偷偷换成好回答的直觉题。\n下次写论文或做决策复盘时，可以专门列一栏检查自己有没有陷入“偷换问题”的陷阱。', targetId: null, modeOverride: null },
+      { id: 'ext-3', source: '微信读书想法', anchor: '#3', text: '刷短视频时越顺滑的内容越容易全盘接受，正是因为认知放松压低了批判性思考的门槛。', targetId: null, modeOverride: null }
+    ];
+    const HIGHLIGHTS = [
+      { id: 'hl-1', num: '#1', chapter: 'Chapter 1: 书中的两位主角', type: 'Concept', quote: '系统1的运行是无意识且快速的，不怎么费脑力，没有感觉，完全处于自主控制状态。' },
+      { id: 'hl-2', num: '#2', chapter: 'Chapter 1: 书中的两位主角', type: 'Question', quote: '当面对一个难题时，如果我们找不到满意的答案，系统1就会找到一个相对简单的问题并作答。' },
+      { id: 'hl-3', num: '#3', chapter: 'Chapter 2: 认知放松与直觉', type: 'Logic', quote: '处于认知放松状态时，你心情愉快，相信自己的直觉，也更容易轻信眼前的陈述。' }
+    ];
+    const INITIAL_BOOKS = [
+      { id: 'b1', title: '思考，快与慢', author: '丹尼尔·卡尼曼', highlights: 42, extNotes: 14, status: 'reading', gradient: 'linear-gradient(135deg, #065F46, #0F766E)' },
+      { id: 'b2', title: '奶酪与蛆虫', author: '卡洛·金茨堡', highlights: 28, extNotes: 9, status: 'reading', gradient: 'linear-gradient(135deg, #92400E, #D97706)' },
+      { id: 'b3', title: '人类简史', author: '尤瓦尔·赫拉利', highlights: 65, extNotes: 21, status: 'done', gradient: 'linear-gradient(135deg, #1E3A8A, #3B82F6)' },
+      { id: 'b4', title: '原则', author: '瑞·达利欧', highlights: 31, extNotes: 6, status: 'done', gradient: 'linear-gradient(135deg, #581C87, #7C3AED)' },
+      { id: 'b5', title: '置身事内', author: '兰小欢', highlights: 19, extNotes: 0, status: 'todo', gradient: 'linear-gradient(135deg, #881337, #E11D48)' }
+    ];
+    let extNotes = JSON.parse(JSON.stringify(INITIAL_EXT));
+    let books = JSON.parse(JSON.stringify(INITIAL_BOOKS));
+    let globalMode = 'smart', editingId = null, draggingId = null, shelfMode = 'kanban';
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+    function effectiveMode(note) {
+      if (note.modeOverride) return note.modeOverride;
+      if (globalMode === 'inline') return 'inline';
+      if (globalMode === 'callout') return 'callout';
+      return (note.text.length > 55 || note.text.includes('\n')) ? 'callout' : 'inline';
+    }
+    function escapeHtml(str) {
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function renderWorkbench() {
+      const extList = document.getElementById('ext-list');
+      const hlList = document.getElementById('hl-list');
+      document.getElementById('ext-count').textContent = extNotes.length;
+      document.getElementById('bound-count').textContent = extNotes.filter(n => n.targetId).length;
+      extList.innerHTML = extNotes.map(n => {
+        const hl = HIGHLIGHTS.find(h => h.id === n.targetId);
+        const isEditing = editingId === n.id;
+        return `
+          <div class="ext-card ${n.targetId ? 'matched' : ''}" draggable="${!isEditing}"
+               ondragstart="onDragStart(event, '${n.id}')" ondragend="onDragEnd(event)">
+            <div class="ext-card-top">
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <span class="tag ${n.source.includes('OCR') ? 'tag-ocr' : ''}">${n.source}</span>
+                ${n.anchor ? `<span class="tag tag-anchor">${n.anchor}</span>` : ''}
+                ${hl ? `<span class="tag tag-matched">✓ → ${hl.num}</span>` : ''}
+              </div>
+              <div>
+                ${isEditing
+                  ? `<button class="btn btn-sm btn-primary" onclick="saveEdit('${n.id}')">✓ 保存</button>`
+                  : `<button class="btn btn-sm" onclick="startEdit('${n.id}')">✏️ 修改</button>`}
+              </div>
+            </div>
+            ${isEditing
+              ? `<textarea class="ext-edit-area" id="edit-${n.id}">${n.text}</textarea>`
+              : `<div class="ext-text">${escapeHtml(n.text)}</div>`}
+            <div class="ext-card-footer">
+              <select class="ctrl-select" style="padding:3px 7px;font-size:12px;" onchange="bindNote('${n.id}', this.value)">
+                <option value="">拖拽或选择目标高亮...</option>
+                ${HIGHLIGHTS.map(h => `<option value="${h.id}" ${n.targetId === h.id ? 'selected' : ''}>${h.num} ${h.quote.slice(0, 18)}...</option>`).join('')}
+              </select>
+              <button class="btn btn-sm" onclick="toggleMode('${n.id}')">
+                ${effectiveMode(n) === 'inline' ? '✨ 内联' : '📂 折叠'}
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+
+      let lastChapter = '';
+      hlList.innerHTML = HIGHLIGHTS.map(h => {
+        const chapterHtml = h.chapter !== lastChapter ? `<div class="chapter-heading">${h.chapter}</div>` : '';
+        lastChapter = h.chapter;
+        const bound = extNotes.filter(n => n.targetId === h.id);
+        return `
+          ${chapterHtml}
+          <div class="hl-card" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event, '${h.id}')">
+            <div class="hl-meta"><span class="hl-num">${h.num}</span><span class="hl-type">${h.type}</span></div>
+            <div class="hl-quote">${escapeHtml(h.quote)}</div>
+            ${bound.map(b => {
+              const mode = effectiveMode(b);
+              const firstLine = (b.text.split('\n')[0] || '笔记').replace(/[：:]\s*$/, '');
+              const autoTitle = firstLine.length > 28 ? firstLine.slice(0, 28) + '…' : firstLine;
+              return `
+                <div class="bound-note mode-${mode}">
+                  <div class="bound-note-head">
+                    <span>${mode === 'inline' ? '✨ 内联预览' : '📂 折叠块预览'}</span>
+                    <div style="display:flex;gap:5px;">
+                      <button class="btn btn-sm" onclick="toggleMode('${b.id}')">${mode === 'inline' ? '改折叠' : '改内联'}</button>
+                      <button class="btn btn-sm" onclick="bindNote('${b.id}', '')">解绑</button>
+                    </div>
+                  </div>
+                  ${mode === 'callout'
+                    ? `<div style="display:flex;align-items:center;gap:6px;margin:4px 0 6px;"><span>✍️</span><input class="custom-title-input" value="${escapeHtml(b.customTitle || '')}" placeholder="${escapeHtml(autoTitle)}（点击可自定义小总结标题）" oninput="updateCustomTitle('${b.id}', this.value)" /></div>`
+                    : ''}
+                  <div class="bound-note-body">${escapeHtml(b.text)}</div>
+                </div>`;
+            }).join('')}
+            ${bound.length === 0 ? `<div class="hl-drop-hint">拖拽左侧笔记卡片到此处挂载</div>` : ''}
+          </div>`;
+      }).join('');
+    }
+    function onDragStart(e, id) { draggingId = id; e.currentTarget.classList.add('dragging'); e.dataTransfer.setData('text/plain', id); }
+    function onDragEnd(e) { e.currentTarget.classList.remove('dragging'); draggingId = null; }
+    function onDragOver(e) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+    function onDragLeave(e) { e.currentTarget.classList.remove('drag-over'); }
+    function onDrop(e, hlId) { e.preventDefault(); e.currentTarget.classList.remove('drag-over'); const id = draggingId || e.dataTransfer.getData('text/plain'); if (id) bindNote(id, hlId); }
+    function bindNote(noteId, hlId) {
+      const note = extNotes.find(n => n.id === noteId); if (!note) return;
+      note.targetId = hlId || null; renderWorkbench();
+      if (hlId) showToast(`已绑定到 ${HIGHLIGHTS.find(h => h.id === hlId).num}`);
+    }
+    function toggleMode(noteId) {
+      const note = extNotes.find(n => n.id === noteId); if (!note) return;
+      note.modeOverride = effectiveMode(note) === 'inline' ? 'callout' : 'inline'; renderWorkbench();
+    }
+    function updateCustomTitle(noteId, val) {
+      const note = extNotes.find(n => n.id === noteId); if (!note) return;
+      note.customTitle = val;
+    }
+    function applyGlobalMode(mode) { globalMode = mode; extNotes.forEach(n => n.modeOverride = null); renderWorkbench(); showToast('已切换全局排版（仍支持单条独立修改）'); }
+    function autoMatch() {
+      let count = 0;
+      extNotes.forEach(n => {
+        const m = (n.anchor || '').match(/(\d+)/);
+        if (m && HIGHLIGHTS[parseInt(m[1], 10) - 1]) { n.targetId = HIGHLIGHTS[parseInt(m[1], 10) - 1].id; count++; }
+      });
+      renderWorkbench(); showToast(`✨ 智能匹配完成：已自动对齐 ${count} 条笔记`);
+    }
+    function startEdit(id) { editingId = id; renderWorkbench(); }
+    function saveEdit(id) {
+      const el = document.getElementById('edit-' + id), note = extNotes.find(n => n.id === id);
+      if (el && note) note.text = el.value.trim();
+      editingId = null; renderWorkbench(); showToast('已更新笔记内容');
+    }
+    function resetDemo() {
+      extNotes = JSON.parse(JSON.stringify(INITIAL_EXT)); globalMode = 'smart';
+      document.getElementById('global-mode').value = 'smart'; editingId = null;
+      renderWorkbench(); showToast('已重置演示数据');
+    }
+    function openOcrModal() { document.getElementById('ocr-modal').classList.add('open'); }
+    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+    function simulateOcrRun() {
+      const ta = document.getElementById('ocr-textarea');
+      ta.value = '正在调用 AI 视觉大模型（GLM-4V-Flash）识别手写体并按序号合并断行...';
+      setTimeout(() => {
+        ta.value = '① 系统1的直觉判断往往依赖“眼见即为事实（WYSIATI）”，容易忽略沉默样本。\n② 慢思考（系统2）不仅是纠错机制，更是刻意训练深度分析能力的唯一入口。';
+        showToast('✅ 手写 OCR 识别完成，已按 ① ② 自动合并断行');
+      }, 650);
+    }
+    function importOcrResult() {
+      const text = document.getElementById('ocr-textarea').value.trim();
+      if (!text) return showToast('请先运行识别或输入文字');
+      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+      lines.forEach((line, i) => {
+        const m = line.match(/^([①②③④⑤⑥⑦⑧⑨⑩]|\d+[\.、\)])\s*(.*)$/);
+        extNotes.unshift({ id: 'ocr-' + Date.now() + '-' + i, source: 'AI 视觉 OCR', anchor: m ? `#${i + 1}` : '', text: m ? m[2] : line, targetId: null, modeOverride: null });
+      });
+      closeModal('ocr-modal'); renderWorkbench(); showToast(`📝 已导入 ${lines.length} 条 OCR 外部笔记卡片`);
+    }
+    function openMarkdownModal() {
+      const lines = ['---', 'title: "思考，快与慢"', 'reading_status: reading', '---', ''];
+      let lastChapter = '';
+      HIGHLIGHTS.forEach(h => {
+        if (h.chapter !== lastChapter) { lines.push(`## ${h.chapter}`, ''); lastChapter = h.chapter; }
+        lines.push(`> [!quote] ${h.num} (${h.type})`, `> ${h.quote}`);
+        extNotes.filter(n => n.targetId === h.id).forEach(b => {
+          const bLines = b.text.split('\n').map(l => l.trim()).filter(Boolean);
+          if (effectiveMode(b) === 'inline') {
+            lines.push(`> ==✍️ ${bLines[0] || ''}==`);
+            bLines.slice(1).forEach(bl => lines.push(`>   ${bl}`));
+          } else {
+            const autoT = (bLines[0] || '笔记').replace(/[：:]\s*$/, '');
+            const title = (b.customTitle || '').trim() || (autoT.length > 32 ? autoT.slice(0, 32) + '…' : autoT);
+            lines.push(`>`, `> > [!note]- ✍️ ${title}`);
+            const contentLines = !(b.customTitle || '').trim() && bLines.length > 1 ? bLines.slice(1) : bLines;
+            contentLines.forEach(bl => lines.push(`> > ${bl}`));
+          }
+        });
+        lines.push('');
+      });
+      document.getElementById('md-output').textContent = lines.join('\n');
+      document.getElementById('md-modal').classList.add('open');
+    }
+    function copyMarkdown() { navigator.clipboard?.writeText(document.getElementById('md-output').textContent); showToast('📋 已复制生成的 Markdown'); }
+    function switchView(view) {
+      document.getElementById('view-workbench').classList.toggle('hidden', view !== 'workbench');
+      document.getElementById('view-bookshelf').classList.toggle('hidden', view !== 'bookshelf');
+      document.getElementById('tab-workbench').classList.toggle('active', view === 'workbench');
+      document.getElementById('tab-bookshelf').classList.toggle('active', view === 'bookshelf');
+      if (view === 'bookshelf') renderShelf();
+    }
+    function setShelfMode(mode) {
+      shelfMode = mode;
+      document.getElementById('btn-shelf-grid').classList.toggle('btn-primary', mode === 'grid');
+      document.getElementById('btn-shelf-kanban').classList.toggle('btn-primary', mode === 'kanban');
+      renderShelf();
+    }
+    function changeBookStatus(id, status) {
+      const b = books.find(x => x.id === id);
+      if (b) { b.status = status; renderShelf(); showToast(`已更新《${b.title}》的阅读状态`); }
+    }
+    function renderBookCard(b) {
+      return `
+        <div class="book-card">
+          <div class="book-cover" style="background:${b.gradient}" onclick="switchView('workbench');showToast('已打开《${b.title}》Studio')">
+            <div class="book-cover-title">${b.title}</div>
+            <div class="book-cover-author">${b.author}</div>
+          </div>
+          <div class="book-card-body">
+            <div class="book-stats"><span>✨ ${b.highlights} 条高亮</span><span>📝 ${b.extNotes} 条笔记</span></div>
+            <select class="ctrl-select" style="width:100%;" onchange="changeBookStatus('${b.id}', this.value)">
+              <option value="todo" ${b.status === 'todo' ? 'selected' : ''}>📌 想读</option>
+              <option value="reading" ${b.status === 'reading' ? 'selected' : ''}>📖 在读</option>
+              <option value="done" ${b.status === 'done' ? 'selected' : ''}>✅ 已读</option>
+            </select>
+          </div>
+        </div>`;
+    }
+    function renderShelf() {
+      const el = document.getElementById('shelf-container');
+      if (shelfMode === 'grid') {
+        el.innerHTML = `<div class="shelf-grid">${books.map(renderBookCard).join('')}</div>`;
+      } else {
+        const cols = [{ key: 'todo', label: '📌 想读' }, { key: 'reading', label: '📖 在读' }, { key: 'done', label: '✅ 已读' }];
+        el.innerHTML = `<div class="kanban-board">${cols.map(c => {
+          const items = books.filter(b => b.status === c.key);
+          return `<div class="kanban-col"><div class="kanban-col-title"><span>${c.label}</span><span class="tag">${items.length}</span></div><div class="kanban-list">${items.map(renderBookCard).join('')}</div></div>`;
+        }).join('')}</div>`;
+      }
+    }
+    renderWorkbench();
+  </script>
+</body>
+</html>

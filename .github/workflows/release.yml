@@ -54,7 +54,7 @@ jobs:
               if (m && m[1].trim()) notes = m[1].trim();
             }
             if (!notes) {
-              notes = `Release ${tag} of Kindle Transformation.\n\nSee the repository README and commit history for full details.`;
+              notes = `Release ${tag} of BookNote Studio.\n\nSee the repository README and commit history for full details.`;
             }
             fs.writeFileSync("release-notes.md", notes + "\n", "utf8");
           '

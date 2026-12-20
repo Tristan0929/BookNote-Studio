@@ -2,6 +2,16 @@
 
 All notable changes to **Kindle Transformation** are documented in this file.
 
+## [2.0.0] - 2026-12-19
+
+### Added
+- **Split-Pane External Note Alignment Workbench (`ItemView`)**: Open directly inside an Obsidian tab via the left ribbon layers icon or Command Palette (`Open External Note Alignment Workbench (v2.0)`). Drag and drop external note cards from the left inbox onto any chapter highlight on the right, or use quick-assign dropdowns.
+- **Unified IR Zero-Dependency Parsers**: Import external notes from **Microsoft Word (`.docx`)** (pure-TS ZIP + XML parser that also reads Word highlight/font colors), **Markdown (`.md`)**, **Plain Text (`.txt`)**, or **Clipboard / Apple Notes** paste.
+- **Dual-Layout Target Parser & No-Numbering Purity**: Reads both **Chapter Callout + bullet list** and **individual Callout card** book notes. When highlight numbering is off, uses screen-only virtual indices (`#1`, `#2`…) for alignment and never injects `[#N]` into the final Markdown.
+- **Hybrid Auto-Matching + Bare Highlight Classification Upgrade**: L1 exact anchor matching (`#1`, `1.`, `Q1`, `疑问1`), L2 keyword/chapter fuzzy matching, and L3 unassigned tray. Attaching a prefixed or colored external note to a bare `(Highlight)` automatically upgrades its label.
+- **Long/Short Adaptive Rendering**: Global 3-mode selector (**Smart Auto**: single-line ≤80 chars → inline highlight, multi-line or >80 chars → collapsible block; **Always Inline**; **Always Collapsible**) plus per-card `内联 / 折叠` toggle. Renders indented foldable sub-bullets inside Chapter Callouts and nested `> > [!note]-` sub-callouts inside card-per-highlight layouts.
+- **Safe Write-Back with Dedup & Auto-Backup**: Saves a `_kt-backups/` snapshot before writing, appends `<!-- kt-ext:<hash> -->` fingerprints to prevent duplicate insertion, and leaves `## Book Review` untouched.
+
 ## [1.6.2] - 2026-12-19
 
 ### Added

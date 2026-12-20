@@ -1,9 +1,9 @@
 {
 	"id": "kindle-transformation",
-	"name": "Kindle Transformation",
-	"version": "1.6.2",
+	"name": "BookNote Studio",
+	"version": "2.0.0",
 	"minAppVersion": "0.15.0",
-	"description": "Zero-friction shorthand highlight importer for Kindle (HTML & My Clippings.txt), Readest, Thorium Reader, and Onyx Boox.",
+	"description": "All-in-one reading notes studio for Obsidian: import highlights from Kindle, WeRead, KOReader, Readest, Thorium & Boox, align external/handwritten OCR notes via drag-and-drop, and organize books in a visual Bookshelf & Kanban.",
 	"author": "Tj",
 	"authorUrl": "https://github.com/Tristan0929",
 	"isDesktopOnly": false
