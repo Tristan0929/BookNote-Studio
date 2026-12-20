@@ -2,6 +2,26 @@
 
 All notable changes to **BookNote Studio** (formerly *Kindle Transformation*) are documented in this file.
 
+## [2.0.4] - 2026-12-20
+
+### Added
+- **Color-Following Highlight Markers (`highlightIconMode`)**: Replaced the fixed yellow square highlight icon with dynamic color-mapping markers:
+  - Color square (`<span style="color: #xxx">■</span>`, default)
+  - Color dot (`<span style="color: #xxx">●</span>`)
+  - Nearest colored square emoji (`🟥🟧🟨🟩🟦🟪🟫⬛⬜`, matched automatically from your mapped hex color)
+  - None (no icon)
+- **Category Label Text Mode (`labelContentMode`)**: Choose how category labels are rendered alongside or instead of icons:
+  - No label text (color-only distinction)
+  - Short prefix code, e.g. `(H)` / `(T)` / `(Q)` (supports both `■ (H)` and standalone `(H)` / `(T)` when icon is set to None)
+  - Full category name, e.g. `(Highlight)` / `(Thought)` (default)
+
+### Improved
+- Existing settings with an empty `highlightIcon` automatically migrate to `highlightIconMode = 'none'`.
+- BookNote Studio's highlight parser and bare-highlight upgrader now cleanly recognize color-following HTML markers (`■`, `●`), colored square emojis, short prefixes, and color-only highlights.
+- Settings UI dynamically hides the Category Label Text Style selector when Category Label Text is set to None, clarifies HTML vs. Emoji marker size/color differences, and updates the live Markdown preview immediately.
+- **Clean Studio Startup & Reset**: Closing the Studio workbench clears all loaded book highlights and external notes so reopening always starts fresh.
+- **Default `BookNote` Folder & Scoped Search**: Defaults to a `BookNote` folder at vault root (auto-created on import, and automatically tracked if moved or renamed in Obsidian; enter `/` to target vault root). Both Book Search and Bookshelf now scope cleanly to this folder.
+
 ## [2.0.3] - 2026-12-20
 
 ### Improved

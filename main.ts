@@ -8,6 +8,8 @@ interface ColorLabelRule {
 
 type CalloutFoldMode = 'none' | 'open' | 'closed';
 type LabelRenderStyle = 'colored-html' | 'bold-markdown' | 'tag' | 'plain';
+type HighlightIconMode = 'color-square' | 'color-dot' | 'color-emoji' | 'none';
+type LabelContentMode = 'none' | 'prefix' | 'full';
 type NoteRenderStyle = 'highlight' | 'italic' | 'bold' | 'plain';
 type HighlightNumberingMode = 'none' | 'sequential' | 'by-label';
 type ExistingNoteBehavior = 'incremental' | 'overwrite-keep-review' | 'create-copy';
@@ -38,6 +40,8 @@ interface KindleTransformationSettings {
 	layoutMode: LayoutMode;
 	calloutType: string;
 	calloutFold: CalloutFoldMode;
+	highlightIconMode: HighlightIconMode;
+	labelContentMode: LabelContentMode;
 	labelStyle: LabelRenderStyle;
 	noteStyle: NoteRenderStyle;
 	highlightNumbering: HighlightNumberingMode;
@@ -129,7 +133,7 @@ const DEFAULT_NATIVE_COLOR_MAP: Record<NativeColorKey, string> = {
 
 const DEFAULT_SETTINGS: KindleTransformationSettings = {
 	language: 'auto',
-	defaultFolder: '',
+	defaultFolder: 'BookNote',
 	openAfterImport: true,
 	existingNoteBehavior: 'incremental',
 	backupBeforeModify: true,
@@ -141,6 +145,8 @@ const DEFAULT_SETTINGS: KindleTransformationSettings = {
 	layoutMode: 'chapter-list',
 	calloutType: 'Highlight',
 	calloutFold: 'none',
+	highlightIconMode: 'color-square',
+	labelContentMode: 'full',
 	labelStyle: 'colored-html',
 	noteStyle: 'highlight',
 	highlightNumbering: 'none',
@@ -159,6 +165,8 @@ const DEFAULT_SETTINGS: KindleTransformationSettings = {
 
 const VALID_CALLOUT_FOLDS: CalloutFoldMode[] = ['none', 'open', 'closed'];
 const VALID_LABEL_STYLES: LabelRenderStyle[] = ['colored-html', 'bold-markdown', 'tag', 'plain'];
+const VALID_HIGHLIGHT_ICON_MODES: HighlightIconMode[] = ['color-square', 'color-dot', 'color-emoji', 'none'];
+const VALID_LABEL_CONTENT_MODES: LabelContentMode[] = ['none', 'prefix', 'full'];
 const VALID_NOTE_STYLES: NoteRenderStyle[] = ['highlight', 'italic', 'bold', 'plain'];
 const VALID_NUMBERING_MODES: HighlightNumberingMode[] = ['none', 'sequential', 'by-label'];
 const VALID_EXISTING_BEHAVIORS: ExistingNoteBehavior[] = ['incremental', 'overwrite-keep-review', 'create-copy'];
@@ -276,6 +284,52 @@ function cloneColorMap(rules: ColorLabelRule[]): ColorLabelRule[] {
 function sanitizeHexColor(color: string): string {
 	const trimmed = (color || '').trim();
 	return /^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/.test(trimmed) ? trimmed : '#d38400';
+}
+
+const COLOR_EMOJI_PALETTE: Array<{ emoji: string; r: number; g: number; b: number }> = [
+	{ emoji: '🟥', r: 217, g: 43, b: 43 },
+	{ emoji: '🟧', r: 230, g: 115, b: 25 },
+	{ emoji: '🟨', r: 224, g: 168, b: 16 },
+	{ emoji: '🟩', r: 22, g: 148, b: 68 },
+	{ emoji: '🟦', r: 28, g: 92, b: 212 },
+	{ emoji: '🟪', r: 138, g: 43, b: 196 },
+	{ emoji: '🟫', r: 139, g: 90, b: 43 },
+	{ emoji: '⬛', r: 28, g: 28, b: 32 },
+	{ emoji: '⬜', r: 235, g: 235, b: 240 }
+];
+
+function hexToNearestColorEmoji(hex: string): string {
+	const clean = sanitizeHexColor(hex);
+	const r = parseInt(clean.slice(1, 3), 16);
+	const g = parseInt(clean.slice(3, 5), 16);
+	const b = parseInt(clean.slice(5, 7), 16);
+	let best = COLOR_EMOJI_PALETTE[2].emoji;
+	let bestDist = Number.POSITIVE_INFINITY;
+	for (const item of COLOR_EMOJI_PALETTE) {
+		const dr = r - item.r;
+		const dg = g - item.g;
+		const db = b - item.b;
+		const dist = dr * dr + dg * dg + db * db;
+		if (dist < bestDist) {
+			bestDist = dist;
+			best = item.emoji;
+		}
+	}
+	return best;
+}
+
+function buildHighlightMarker(colorHex: string, mode: HighlightIconMode): string {
+	switch (mode) {
+		case 'color-square':
+			return `<span style="color: ${sanitizeHexColor(colorHex)}">■</span>`;
+		case 'color-dot':
+			return `<span style="color: ${sanitizeHexColor(colorHex)}">●</span>`;
+		case 'color-emoji':
+			return hexToNearestColorEmoji(colorHex);
+		case 'none':
+		default:
+			return '';
+	}
 }
 
 function escapeHtml(text: string): string {
@@ -530,7 +584,28 @@ export default class KindleTransformationPlugin extends Plugin {
 			}
 		});
 
+		this.registerEvent(
+			this.app.vault.on('rename', (file, oldPath) => {
+				if (!(file instanceof TFolder)) return;
+				const currentEffective = this.getEffectiveFolderPath();
+				if (!currentEffective) return;
+				if (normalizePath(oldPath) === normalizePath(currentEffective)) {
+					this.settings.defaultFolder = file.path;
+					void this.saveSettings().then(() => {
+						this.refreshOpenWorkbenches();
+					});
+				}
+			})
+		);
+
 		this.addSettingTab(new KindleTransformationSettingTab(this.app, this));
+	}
+
+	getEffectiveFolderPath(): string {
+		const raw = this.settings.defaultFolder.trim();
+		if (raw === '/') return '';
+		const cleaned = raw.replace(/^\/+|\/+$/g, '');
+		return cleaned || 'BookNote';
 	}
 
 	async openWorkbench() {
@@ -635,6 +710,14 @@ export default class KindleTransformationPlugin extends Plugin {
 					? sanitizeCalloutType(saved.calloutType)
 					: DEFAULT_SETTINGS.calloutType,
 			calloutFold: isOneOf(saved?.calloutFold, VALID_CALLOUT_FOLDS) ? saved.calloutFold : DEFAULT_SETTINGS.calloutFold,
+			highlightIconMode: isOneOf(saved?.highlightIconMode, VALID_HIGHLIGHT_ICON_MODES)
+				? saved.highlightIconMode
+				: typeof saved?.highlightIcon === 'string' && saved.highlightIcon.trim() === ''
+				? 'none'
+				: DEFAULT_SETTINGS.highlightIconMode,
+			labelContentMode: isOneOf(saved?.labelContentMode, VALID_LABEL_CONTENT_MODES)
+				? saved.labelContentMode
+				: DEFAULT_SETTINGS.labelContentMode,
 			labelStyle: isOneOf(saved?.labelStyle, VALID_LABEL_STYLES) ? saved.labelStyle : DEFAULT_SETTINGS.labelStyle,
 			noteStyle: isOneOf(saved?.noteStyle, VALID_NOTE_STYLES) ? saved.noteStyle : DEFAULT_SETTINGS.noteStyle,
 			highlightNumbering: isOneOf(saved?.highlightNumbering, VALID_NUMBERING_MODES)
@@ -769,7 +852,7 @@ export default class KindleTransformationPlugin extends Plugin {
 	}
 
 	getBackupFolderPath(existingFile?: TFile): string {
-		const configuredFolder = this.settings.defaultFolder.trim().replace(/^\/+|\/+$/g, '');
+		const configuredFolder = this.getEffectiveFolderPath();
 		if (configuredFolder) {
 			return normalizePath(`${configuredFolder}/_kt-backups`);
 		}
@@ -784,7 +867,7 @@ export default class KindleTransformationPlugin extends Plugin {
 		let allBackups: TFile[] = [];
 		if (targetFolder instanceof TFolder) {
 			allBackups = collectMarkdownFilesInFolder(targetFolder, false);
-		} else if (!forBook && !this.settings.defaultFolder.trim()) {
+		} else if (!forBook && !this.getEffectiveFolderPath()) {
 			allBackups = collectBackupFilesInFolder(this.app.vault.getRoot());
 		}
 		const filtered = forBook
@@ -845,7 +928,7 @@ export default class KindleTransformationPlugin extends Plugin {
 			let totalSkipped = 0;
 			let lastTouchedFile: TFile | null = null;
 
-			const folderPath = this.settings.defaultFolder.trim().replace(/^\/+|\/+$/g, '');
+			const folderPath = this.getEffectiveFolderPath();
 			if (folderPath) {
 				await this.ensureFolderExists(folderPath);
 			}
@@ -2085,35 +2168,19 @@ export default class KindleTransformationPlugin extends Plugin {
 			}
 		}
 
-		const highlightIcon = this.settings.highlightIcon.trim();
+		const marker = buildHighlightMarker(style.color, this.settings.highlightIconMode);
 		const noteIcon = this.settings.noteIcon.trim();
-		const prefix = highlightIcon ? `${highlightIcon} ` : '';
-
-		let labelBadge = '';
-		switch (this.settings.labelStyle) {
-			case 'colored-html':
-				labelBadge = `<span style="color: ${sanitizeHexColor(style.color)}">(${escapeHtml(style.label)})</span>`;
-				break;
-			case 'bold-markdown':
-				labelBadge = `**(${style.label})**`;
-				break;
-			case 'tag': {
-				const tag = sanitizeTag(style.label);
-				labelBadge = tag ? `#${tag}` : `(${style.label})`;
-				break;
-			}
-			case 'plain':
-			default:
-				labelBadge = `(${style.label})`;
-				break;
-		}
+		const labelBadge = buildStyledLabelBadge(style, this.settings.labelStyle, this.settings.labelContentMode);
+		const headerTokens = [marker, numberBadge.trim(), labelBadge].filter((tok) => tok.length > 0);
+		const headerPrefix = headerTokens.join(' ');
 
 		if (this.settings.layoutMode === 'card-per-highlight') {
 			const calloutType = sanitizeCalloutType(this.settings.calloutType);
 			const foldMarker =
 				this.settings.calloutFold === 'open' ? '+' : this.settings.calloutFold === 'closed' ? '-' : '';
 			const formattedHighlight = formatBlockquoteText(highlightText, '> ');
-			let card = `> [!${calloutType}]${foldMarker} ${prefix}${numberBadge}${labelBadge}\n`;
+			const cardHeader = headerPrefix || style.label;
+			let card = `> [!${calloutType}]${foldMarker} ${cardHeader}\n`;
 			card += `> ${formattedHighlight}\n`;
 			if (noteContent) {
 				card += `>\n`;
@@ -2123,7 +2190,7 @@ export default class KindleTransformationPlugin extends Plugin {
 		}
 
 		const formattedHighlight = formatBlockquoteText(highlightText, '>   ');
-		let entry = `> - ${prefix}${numberBadge}${labelBadge} ${formattedHighlight}\n`;
+		let entry = headerPrefix ? `> - ${headerPrefix} ${formattedHighlight}\n` : `> - ${formattedHighlight}\n`;
 		if (noteContent) {
 			entry += formatNoteLines(noteContent, noteIcon, this.settings.noteStyle, '>   ');
 		}
@@ -2267,6 +2334,17 @@ interface TranslationStrings {
 	numNone: string;
 	numSeq: string;
 	numByLabel: string;
+	highlightIconModeName: string;
+	highlightIconModeDesc: string;
+	iconModeColorSquare: string;
+	iconModeColorDot: string;
+	iconModeColorEmoji: string;
+	iconModeNone: string;
+	labelContentModeName: string;
+	labelContentModeDesc: string;
+	labelContentNone: string;
+	labelContentPrefix: string;
+	labelContentFull: string;
 	labelStyleName: string;
 	labelStyleDesc: string;
 	labelColored: string;
@@ -2348,11 +2426,11 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		modalReadError: '⚠️ Failed to read one or more selected files.',
 		secImport: 'Import & File Output',
 		saveFolderName: 'Save folder',
-		saveFolderDesc: 'Target folder relative to vault root (e.g. Reading/Kindle). Leave blank for vault root.',
+		saveFolderDesc: 'Defaults to "BookNote" at vault root (auto-tracks moves); use "/" for root. Scopes Search & Bookshelf.',
 		existingBehaviorName: 'When a book note already exists',
-		existingBehaviorDesc: 'Choose whether to append only new highlights, rebuild all highlights with your latest settings (while keeping your Book Review), or create a copy.',
-		existingIncremental: 'Incremental sync (append new highlights, skip duplicates)',
-		existingOverwriteKeepReview: 'Overwrite & rebuild highlights (preserve Book Review)',
+		existingBehaviorDesc: 'When a note exists: append new highlights, rebuild with latest styles (keeps review), or save a copy.',
+		existingIncremental: 'Incremental sync (append new only)',
+		existingOverwriteKeepReview: 'Overwrite & rebuild (keep review)',
 		existingCreateCopy: 'Create a new copy (Book (1).md)',
 		backupName: 'Auto-backup before modifying existing notes',
 		backupDesc: 'Lazily creates _kt-backups/ inside your Save folder (or vault root if blank) only when an existing note is actually modified.',
@@ -2366,9 +2444,9 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		defaultTagsDesc: 'Comma-separated tags added to YAML frontmatter (e.g. reading, highlights).',
 		secStructure: 'Structure & Safe Formatting',
 		layoutModeName: 'Highlight layout style',
-		layoutModeDesc: 'Group highlights as bullet lists inside chapter Callouts, or give each highlight its own Callout card under chapter headings.',
-		layoutChapterList: 'Chapter Callout + bullet list (compact outline)',
-		layoutCardPerHighlight: 'Chapter headings + individual Callout card per highlight',
+		layoutModeDesc: 'Group highlights in chapter Callouts, or give each highlight its own Callout card.',
+		layoutChapterList: 'Chapter Callout + bullet list',
+		layoutCardPerHighlight: 'Card per highlight (Callout cards)',
 		notesHeadingName: 'Notes section heading',
 		notesHeadingDesc: 'Top-level heading placed at the start of imported notes (leave blank to omit).',
 		reviewHeadingName: 'Review section heading',
@@ -2385,8 +2463,19 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		numNone: 'Off',
 		numSeq: 'Sequential (`[#1]`, `[#2]`, ...)',
 		numByLabel: 'By prefix (`[Q1]`, `[L1]`, ...)',
-		labelStyleName: 'Label rendering style',
-		labelStyleDesc: 'Choose colored HTML spans or pure Markdown (bold, Obsidian #tag, or plain text).',
+		highlightIconModeName: 'Highlight color marker',
+		highlightIconModeDesc: 'Follows your Color Mapping: HTML square/dot is exact & compact; Emoji is pure Markdown & larger.',
+		iconModeColorSquare: '■ Square (exact HTML color · compact)',
+		iconModeColorDot: '● Dot (exact HTML color · compact)',
+		iconModeColorEmoji: '🟨 Emoji (pure Markdown · larger)',
+		iconModeNone: 'None (hide icon)',
+		labelContentModeName: 'Category label text',
+		labelContentModeDesc: 'Hide text (color-only), show short prefix like (H)/(T), or full name like (Highlight).',
+		labelContentNone: 'None (color-only distinction)',
+		labelContentPrefix: 'Short prefix code, e.g. (H) / (T)',
+		labelContentFull: 'Full label name, e.g. (Highlight) / (Thought)',
+		labelStyleName: 'Category label text style',
+		labelStyleDesc: 'Formats the label text chosen above (e.g. (Highlight) or (H)): colored HTML, bold, #tag, or plain.',
 		labelColored: 'Colored label (HTML span)',
 		labelBold: 'Bold label (pure Markdown)',
 		labelTag: 'Obsidian #tag (pure Markdown)',
@@ -2397,8 +2486,8 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		noteItalic: 'Italic (*note*)',
 		noteBold: 'Bold (**note**)',
 		notePlain: 'Plain text',
-		iconsName: 'Highlight & note icons',
-		iconsDesc: 'Optional emoji/icon prefixes for highlights and personal notes (leave blank for none).',
+		iconsName: 'Note prefix icon',
+		iconsDesc: 'Optional emoji/icon shown before your notes (leave empty for none).',
 		secPrefix: 'Custom Prefix & Color Mapping',
 		prefixDesc: 'Use single letters (e.g. "Q"), multi-letter codes (e.g. "TODO"), Chinese/custom words (e.g. "疑问"), or emojis as prefixes. Works identically across all supported formats.',
 		prefixPlaceholder: 'Q / 疑问',
@@ -2442,9 +2531,9 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		modalReadError: '⚠️ 读取所选文件失败。',
 		secImport: '导入与文件输出',
 		saveFolderName: '保存文件夹',
-		saveFolderDesc: '相对于笔记库根目录的保存路径（例如 Reading/Kindle），留空则保存在根目录。',
+		saveFolderDesc: '默认根目录 BookNote 文件夹（移动/改名自动跟随），填 / 为根目录；搜索与书架均限定在此目录。',
 		existingBehaviorName: '同名书笔记已存在时的处理方式',
-		existingBehaviorDesc: '可选择增量追加新高亮、按最新设置覆盖重建高亮区（自动保留书评区），或另存新副本。',
+		existingBehaviorDesc: '已有同名笔记时：仅追加新高亮、按最新样式重建（保留书评）或另存副本。',
 		existingIncremental: '增量追加（仅补充新高亮，自动去重）',
 		existingOverwriteKeepReview: '覆盖重建高亮区（按最新设置刷新，保留书评）',
 		existingCreateCopy: '新建副本（如 书名 (1).md）',
@@ -2460,7 +2549,7 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		defaultTagsDesc: '用英文逗号分隔的默认标签（例如 reading, highlights）。',
 		secStructure: '排版结构与安全格式化',
 		layoutModeName: '高亮排版布局模式',
-		layoutModeDesc: '选择经典的「章节 Callout + 无序列表」紧凑大纲，或「章节标题 + 逐条独立 Callout 卡片」。',
+		layoutModeDesc: '选择按章节合并为紧凑列表，或每条高亮独立一张 Callout 卡片。',
 		layoutChapterList: '章节 Callout + 无序列表（经典紧凑大纲）',
 		layoutCardPerHighlight: '章节标题 + 逐条独立 Callout 卡片（卡片化）',
 		notesHeadingName: '正文笔记标题',
@@ -2479,8 +2568,19 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		numNone: '关闭',
 		numSeq: '全局顺序编号（`[#1]`、`[#2]`...）',
 		numByLabel: '按前缀分类编号（`[Q1]`、`[L1]`...）',
-		labelStyleName: '标签渲染样式',
-		labelStyleDesc: '选择彩色 HTML 标签，或纯 Markdown 样式（加粗、Obsidian #标签、纯文本）。',
+		highlightIconModeName: '高亮颜色图标',
+		highlightIconModeDesc: '自动跟随下方映射色：HTML 方块/圆点精确还原且小巧；Emoji 为纯 Markdown、尺寸较大。',
+		iconModeColorSquare: '■ 彩色方块（精确映射色 · 小巧）',
+		iconModeColorDot: '● 彩色圆点（精确映射色 · 圆润）',
+		iconModeColorEmoji: '🟨 彩色 Emoji（纯 Markdown · 较大）',
+		iconModeNone: '无图标（隐藏）',
+		labelContentModeName: '分类标签文字',
+		labelContentModeDesc: '选择不显示文字（纯色区分）、简写前缀 (H)/(T) 或完整名称 (Highlight)。',
+		labelContentNone: '不显示文字（仅用颜色区分）',
+		labelContentPrefix: '简写前缀，如 (H) / (T)',
+		labelContentFull: '完整名称，如 (Highlight) / (Thought)',
+		labelStyleName: '分类标签文字样式',
+		labelStyleDesc: '控制上方所选标签文字（如 (Highlight) 或 (H)）的样式：彩色、粗体、#标签或纯文本。',
 		labelColored: '彩色标签（HTML span，视觉区分最明显）',
 		labelBold: '加粗标签（纯 Markdown）',
 		labelTag: 'Obsidian #标签（纯 Markdown，支持标签检索）',
@@ -2491,8 +2591,8 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		noteItalic: '斜体 (*笔记*)',
 		noteBold: '加粗 (**笔记**)',
 		notePlain: '纯文本',
-		iconsName: '高亮与批注图标',
-		iconsDesc: '可选的高亮前缀图标和批注前缀图标（留空则不显示图标）。',
+		iconsName: '批注前缀图标',
+		iconsDesc: '显示在个人批注前的可选图标（留空则不显示图标）。',
 		secPrefix: '自定义前缀与颜色映射',
 		prefixDesc: '支持单字母（如 Q）、多字母（如 TODO）、中文关键词（如 疑问、核心）或 Emoji 作为批注前缀。所有导入格式通用。',
 		prefixPlaceholder: 'Q / 疑问',
@@ -2536,11 +2636,11 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		modalReadError: '⚠️ Error al leer uno o más archivos seleccionados.',
 		secImport: 'Importación y salida de archivos',
 		saveFolderName: 'Carpeta de destino',
-		saveFolderDesc: 'Carpeta relativa a la raíz de la bóveda (ej. Lecturas/Kindle). Déjalo vacío para la raíz.',
+		saveFolderDesc: 'Por defecto usa "BookNote" en la raíz (sigue cambios de ruta). Usa "/" para la raíz.',
 		existingBehaviorName: 'Si la nota del libro ya existe',
 		existingBehaviorDesc: 'Elige añadir solo nuevos subrayados, reconstruirlos con tus ajustes actuales (conservando tu reseña) o crear una copia.',
-		existingIncremental: 'Sincronización incremental (añadir nuevos, omitir duplicados)',
-		existingOverwriteKeepReview: 'Sobrescribir y reconstruir subrayados (conservar reseña)',
+		existingIncremental: 'Sync incremental (solo nuevos)',
+		existingOverwriteKeepReview: 'Sobrescribir (conservar reseña)',
 		existingCreateCopy: 'Crear una copia nueva (Libro (1).md)',
 		backupName: 'Copia de seguridad automática antes de modificar',
 		backupDesc: 'Guarda una copia con marca de tiempo en _kt-backups/ antes de actualizar o sobrescribir.',
@@ -2556,7 +2656,7 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		layoutModeName: 'Estilo de diseño',
 		layoutModeDesc: 'Agrupa subrayados en listas por capítulo o usa una tarjeta Callout individual por subrayado.',
 		layoutChapterList: 'Callout por capítulo + lista con viñetas',
-		layoutCardPerHighlight: 'Títulos de capítulo + tarjeta Callout por subrayado',
+		layoutCardPerHighlight: 'Tarjeta Callout por subrayado',
 		notesHeadingName: 'Encabezado de notas',
 		notesHeadingDesc: 'Encabezado inicial de la nota (déjalo vacío para omitir).',
 		reviewHeadingName: 'Encabezado de reseña',
@@ -2573,8 +2673,19 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		numNone: 'Desactivado',
 		numSeq: 'Secuencial (`[#1]`, `[#2]`, ...)',
 		numByLabel: 'Por prefijo (`[Q1]`, `[L1]`, ...)',
-		labelStyleName: 'Estilo de etiqueta',
-		labelStyleDesc: 'Elige etiquetas HTML con color o Markdown puro (negrita, #etiqueta o texto plano).',
+		highlightIconModeName: 'Marcador de color del subrayado',
+		highlightIconModeDesc: 'HTML: color exacto y compacto; Emoji: Markdown puro y más grande.',
+		iconModeColorSquare: '■ Cuadrado de color (color exacto)',
+		iconModeColorDot: '● Punto de color (color exacto)',
+		iconModeColorEmoji: '🟨 Emoji de color (más cercano)',
+		iconModeNone: 'Ninguno (sin icono)',
+		labelContentModeName: 'Texto de etiqueta de categoría',
+		labelContentModeDesc: 'Oculta el texto (solo color), muestra prefijos cortos como (H)/(T) o nombres completos.',
+		labelContentNone: 'Ninguno (solo color)',
+		labelContentPrefix: 'Prefijo corto, ej. (H) / (T)',
+		labelContentFull: 'Nombre completo, ej. (Highlight) / (Thought)',
+		labelStyleName: 'Estilo del texto de etiqueta',
+		labelStyleDesc: 'Formato del texto de etiqueta elegido arriba: HTML color, negrita, #etiqueta o texto plano.',
 		labelColored: 'Etiqueta en color (HTML span)',
 		labelBold: 'Etiqueta en negrita (Markdown puro)',
 		labelTag: '#etiqueta de Obsidian (Markdown puro)',
@@ -2585,7 +2696,7 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		noteItalic: 'Cursiva (*nota*)',
 		noteBold: 'Negrita (**nota**)',
 		notePlain: 'Texto plano',
-		iconsName: 'Iconos de subrayado y nota',
+		iconsName: 'Icono de nota',
 		iconsDesc: 'Emojis o iconos opcionales al inicio de cada subrayado y nota.',
 		secPrefix: 'Prefijos personalizados y mapa de colores',
 		prefixDesc: 'Usa letras (ej. "Q"), palabras clave (ej. "TODO") o emojis como prefijos. Funciona igual en todos los formatos.',
@@ -2630,7 +2741,7 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		modalReadError: '⚠️ ファイルの読み込みに失敗しました。',
 		secImport: 'インポートとファイル出力',
 		saveFolderName: '保存先フォルダ',
-		saveFolderDesc: '保管庫ルートからの相対パス（例: Reading/Kindle）。空欄でルートに保存。',
+		saveFolderDesc: '既定はルート直下の「BookNote」（移動・改名に追従）。ルート保存は「/」を入力。',
 		existingBehaviorName: '同名ノートが既に存在する場合',
 		existingBehaviorDesc: '新規のみ追記、最新設定で再構築（感想欄は保持）、または別名コピーから選択します。',
 		existingIncremental: '差分更新（新規ハイライトのみ追記・重複スキップ）',
@@ -2667,8 +2778,19 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		numNone: 'オフ',
 		numSeq: '通し番号 (`[#1]`, `[#2]`, ...)',
 		numByLabel: 'プレフィックス別 (`[Q1]`, `[L1]`, ...)',
-		labelStyleName: 'ラベル表示形式',
-		labelStyleDesc: 'カラー HTML または純粋な Markdown を選択します。',
+		highlightIconModeName: 'ハイライト色マーカー',
+		highlightIconModeDesc: 'HTML は設定色を正確に再現（小さめ）、絵文字は純 Markdown（大きめ）。',
+		iconModeColorSquare: '■ カラースクエア（設定色を厳密反映）',
+		iconModeColorDot: '● カラードット（設定色を厳密反映）',
+		iconModeColorEmoji: '🟨 カラー絵文字（最も近い色）',
+		iconModeNone: 'なし（アイコン非表示）',
+		labelContentModeName: 'カテゴリラベル文字',
+		labelContentModeDesc: '色のみで区別する、短縮プレフィックス (H)/(T) にする、またはフル名称を表示するか選びます。',
+		labelContentNone: '文字なし（色のみで区別）',
+		labelContentPrefix: '短縮プレフィックス、例: (H) / (T)',
+		labelContentFull: 'フル名称、例: (Highlight) / (Thought)',
+		labelStyleName: 'カテゴリラベル文字のスタイル',
+		labelStyleDesc: '上で選んだカテゴリラベル文字（(Highlight) や (H) など）の表示スタイルを設定します。',
 		labelColored: 'カラーラベル (HTML span)',
 		labelBold: '太字ラベル (純 Markdown)',
 		labelTag: 'Obsidian #タグ (純 Markdown)',
@@ -2679,7 +2801,7 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		noteItalic: '斜体 (*メモ*)',
 		noteBold: '太字 (**メモ**)',
 		notePlain: 'プレーンテキスト',
-		iconsName: 'ハイライト・メモアイコン',
+		iconsName: 'メモのアイコン',
 		iconsDesc: '任意の絵文字プレフィックス（空欄で非表示）。',
 		secPrefix: 'カスタムプレフィックスと配色',
 		prefixDesc: '1文字（Q）、単語（TODO）、日本語キーワード、絵文字をプレフィックスに設定できます。',
@@ -2724,10 +2846,10 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		modalReadError: '⚠️ Impossible de lire un ou plusieurs fichiers.',
 		secImport: 'Importation et fichiers',
 		saveFolderName: 'Dossier de destination',
-		saveFolderDesc: 'Dossier relatif à la racine du coffre (ex. Lectures/Kindle). Vide = racine.',
+		saveFolderDesc: 'Par défaut « BookNote » à la racine (suivi auto). « / » pour la racine.',
 		existingBehaviorName: 'Si la note du livre existe déjà',
 		existingBehaviorDesc: 'Ajouter les nouveautés, reconstruire les surlignages avec vos réglages actuels (en gardant votre synthèse) ou créer une copie.',
-		existingIncremental: 'Sync incrémentale (ajouter les nouveautés, ignorer les doublons)',
+		existingIncremental: 'Sync incrémentale (nouveautés)',
 		existingOverwriteKeepReview: 'Écraser et reconstruire (conserver la synthèse)',
 		existingCreateCopy: 'Créer une copie (Livre (1).md)',
 		backupName: 'Sauvegarde auto avant modification',
@@ -2761,8 +2883,19 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		numNone: 'Désactivé',
 		numSeq: 'Séquentiel (`[#1]`, `[#2]`, ...)',
 		numByLabel: 'Par préfixe (`[Q1]`, `[L1]`, ...)',
-		labelStyleName: 'Style d’étiquette',
-		labelStyleDesc: 'Choisissez des balises HTML colorées ou du Markdown pur.',
+		highlightIconModeName: 'Marqueur de couleur',
+		highlightIconModeDesc: 'HTML : couleur exacte et compacte ; Emoji : Markdown pur, plus grand.',
+		iconModeColorSquare: '■ Carré coloré (couleur exacte)',
+		iconModeColorDot: '● Point coloré (couleur exacte)',
+		iconModeColorEmoji: '🟨 Emoji coloré (le plus proche)',
+		iconModeNone: 'Aucun (sans icône)',
+		labelContentModeName: 'Texte de l’étiquette',
+		labelContentModeDesc: 'Masquez le texte (couleur seule), affichez un préfixe court comme (H)/(T) ou le nom complet.',
+		labelContentNone: 'Aucun (couleur seule)',
+		labelContentPrefix: 'Préfixe court, ex. (H) / (T)',
+		labelContentFull: 'Nom complet, ex. (Highlight) / (Thought)',
+		labelStyleName: 'Style du texte d’étiquette',
+		labelStyleDesc: 'Format du texte d’étiquette choisi ci-dessus : HTML coloré, gras, #tag ou texte brut.',
 		labelColored: 'Étiquette colorée (HTML span)',
 		labelBold: 'Étiquette en gras (Markdown pur)',
 		labelTag: '#tag Obsidian (Markdown pur)',
@@ -2773,7 +2906,7 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		noteItalic: 'Italique (*note*)',
 		noteBold: 'Gras (**note**)',
 		notePlain: 'Texte brut',
-		iconsName: 'Icônes de surlignage et de note',
+		iconsName: 'Icône de note',
 		iconsDesc: 'Emojis optionnels avant les surlignages et notes.',
 		secPrefix: 'Préfixes personnalisés et couleurs',
 		prefixDesc: 'Utilisez une lettre (« Q »), un mot (« TODO ») ou un emoji comme préfixe.',
@@ -2818,7 +2951,7 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		modalReadError: '⚠️ Fehler beim Lesen der ausgewählten Dateien.',
 		secImport: 'Import & Dateiausgabe',
 		saveFolderName: 'Zielordner',
-		saveFolderDesc: 'Ordner relativ zum Vault-Stammverzeichnis (z. B. Reading/Kindle). Leer = Stammverzeichnis.',
+		saveFolderDesc: 'Standard: „BookNote“ im Stammordner (folgt Umbenennung); „/“ für Stammordner.',
 		existingBehaviorName: 'Wenn die Buchnotiz bereits existiert',
 		existingBehaviorDesc: 'Neue Markierungen anhängen, mit aktuellen Einstellungen neu aufbauen (Fazit bleibt erhalten) oder Kopie anlegen.',
 		existingIncremental: 'Inkrementell ergänzen (Duplikate überspringen)',
@@ -2838,7 +2971,7 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		layoutModeName: 'Layout-Stil',
 		layoutModeDesc: 'Aufzählungsliste pro Kapitel-Callout oder eigene Callout-Karte pro Markierung.',
 		layoutChapterList: 'Kapitel-Callout + Aufzählungsliste',
-		layoutCardPerHighlight: 'Kapitelüberschrift + eigene Callout-Karte pro Markierung',
+		layoutCardPerHighlight: 'Callout-Karte pro Markierung',
 		notesHeadingName: 'Überschrift für Notizen',
 		notesHeadingDesc: 'Überschrift am Anfang der Notiz (leer lassen zum Ausblenden).',
 		reviewHeadingName: 'Überschrift für Fazit/Review',
@@ -2855,8 +2988,19 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		numNone: 'Aus',
 		numSeq: 'Fortlaufend (`[#1]`, `[#2]`, ...)',
 		numByLabel: 'Nach Präfix (`[Q1]`, `[L1]`, ...)',
-		labelStyleName: 'Label-Darstellung',
-		labelStyleDesc: 'Farbiges HTML oder reines Markdown (Fett, #Tag, Klartext).',
+		highlightIconModeName: 'Farbmarkierung vor Zitat',
+		highlightIconModeDesc: 'HTML: exakte Farbe & kompakt; Emoji: reines Markdown & größer.',
+		iconModeColorSquare: '■ Farbiges Quadrat (exakte Farbe)',
+		iconModeColorDot: '● Farbiger Punkt (exakte Farbe)',
+		iconModeColorEmoji: '🟨 Farbiges Emoji (nächste Farbe)',
+		iconModeNone: 'Kein Symbol',
+		labelContentModeName: 'Kategorie-Label-Text',
+		labelContentModeDesc: 'Text ausblenden (nur Farbe), kurzes Präfix wie (H)/(T) oder vollständigen Namen anzeigen.',
+		labelContentNone: 'Kein Text (nur Farbe)',
+		labelContentPrefix: 'Kurzes Präfix, z. B. (H) / (T)',
+		labelContentFull: 'Vollständiger Name, z. B. (Highlight) / (Thought)',
+		labelStyleName: 'Stil des Kategorie-Labels',
+		labelStyleDesc: 'Format des oben gewählten Labels: farbiges HTML, Fett, #Tag oder Klartext.',
 		labelColored: 'Farbiges Label (HTML span)',
 		labelBold: 'Fettes Label (reines Markdown)',
 		labelTag: 'Obsidian #Tag (reines Markdown)',
@@ -2867,7 +3011,7 @@ const I18N: Record<ResolvedLanguage, TranslationStrings> = {
 		noteItalic: 'Kursiv (*Notiz*)',
 		noteBold: 'Fett (**Notiz**)',
 		notePlain: 'Klartext',
-		iconsName: 'Markierungs- & Notiz-Symbole',
+		iconsName: 'Notiz-Icon',
 		iconsDesc: 'Optionale Emojis vor Markierungen und Notizen.',
 		secPrefix: 'Eigene Präfixe & Farbzuordnung',
 		prefixDesc: 'Nutze Einzelbuchstaben („Q“), Wörter („TODO“) oder Emojis als Präfix.',
@@ -3096,12 +3240,12 @@ interface StudioStrings {
 const STUDIO_EN: StudioStrings = {
 	ocrHeading: '📷 Image & Handwriting OCR Settings',
 	ocrEngineName: 'Default OCR engine',
-	ocrEngineDesc: 'Local offline OCR auto-adapts to macOS (Apple Vision), Windows (WinRT OCR), and Linux (Tesseract). For messy cursive handwriting, use a Vision LLM API or local Ollama (qwen2.5vl).',
-	ocrEngineLocalOpt: '🖥️ Local Offline OCR (macOS Vision / Windows OCR / Linux Tesseract)',
-	ocrEngineOpenaiOpt: '🤖 OpenAI-Compatible Vision API (GPT-4o / SiliconFlow / Zhipu / Local Ollama)',
+	ocrEngineDesc: 'Offline OCR adapts to your OS; for messy handwriting, use a Vision LLM API or local Ollama.',
+	ocrEngineLocalOpt: '🖥️ Local Offline OCR (OS Native)',
+	ocrEngineOpenaiOpt: '🤖 OpenAI-Compatible Vision API',
 	ocrEngineGeminiOpt: '✨ Google Gemini Vision API',
 	ocrPresetName: 'Quick Vision model presets',
-	ocrPresetDesc: 'One-click fill for popular Vision LLM endpoints and model names, ideal for high-accuracy handwriting OCR.',
+	ocrPresetDesc: 'One-click fill for Vision LLM endpoints & models (best for handwriting).',
 	ocrPresetOllamaBtn: 'Local Ollama (Offline)',
 	ocrPresetOllamaNotice: 'Filled local Ollama (qwen2.5vl:7b) preset.',
 	ocrPresetZhipuBtn: 'Zhipu Free GLM-4V-Flash',
@@ -3298,12 +3442,12 @@ const STUDIO_EN: StudioStrings = {
 const STUDIO_ZH: StudioStrings = {
 	ocrHeading: '📷 图片 / 手写 OCR 设置',
 	ocrEngineName: '默认 OCR 识别引擎',
-	ocrEngineDesc: '本机离线引擎自动适配 macOS (Apple Vision) / Windows (WinRT OCR) / Linux (Tesseract)；遇到极度潦草的中文连笔手写体时，强烈建议切换为视觉大模型 API 或本地 Ollama (qwen2.5vl)。',
-	ocrEngineLocalOpt: '🖥️ 本机离线 OCR（macOS Vision / Windows OCR / Linux Tesseract）',
-	ocrEngineOpenaiOpt: '🤖 OpenAI 兼容视觉 API（GPT-4o / 硅基流动 / 智谱 / 本地 Ollama）',
+	ocrEngineDesc: '离线引擎自动适配系统（Vision / WinRT / Tesseract）；潦草手写体建议用视觉 API 或本地 Ollama。',
+	ocrEngineLocalOpt: '🖥️ 本机离线 OCR（系统内置）',
+	ocrEngineOpenaiOpt: '🤖 OpenAI 兼容视觉 API（含 Ollama）',
 	ocrEngineGeminiOpt: '✨ Google Gemini Vision API',
 	ocrPresetName: '快捷填充视觉模型预设',
-	ocrPresetDesc: '一键填入常用视觉大模型地址与模型名，适合潦草手写体高精度识别。',
+	ocrPresetDesc: '一键填入常用视觉大模型配置，适合手写体高精度识别。',
 	ocrPresetOllamaBtn: '本地 Ollama (离线)',
 	ocrPresetOllamaNotice: '已填入本地 Ollama (qwen2.5vl:7b) 配置',
 	ocrPresetZhipuBtn: '智谱免费 GLM-4V-Flash',
@@ -3501,8 +3645,8 @@ const STUDIO_ES: StudioStrings = {
 	...STUDIO_EN,
 	ocrHeading: '📷 Configuración de OCR de imágenes y escritura a mano',
 	ocrEngineName: 'Motor OCR predeterminado',
-	ocrEngineLocalOpt: '🖥️ OCR local sin conexión (macOS Vision / Windows OCR / Linux Tesseract)',
-	ocrEngineOpenaiOpt: '🤖 API de visión compatible con OpenAI (GPT-4o / Ollama local)',
+	ocrEngineLocalOpt: '🖥️ OCR local sin conexión (nativo)',
+	ocrEngineOpenaiOpt: '🤖 API visión OpenAI / Ollama',
 	ocrPresetName: 'Ajustes rápidos de modelos de visión',
 	ocrEndpointName: 'Endpoint de API de visión (compatible con OpenAI)',
 	ocrApiKeyName: 'Clave API de visión',
@@ -3578,8 +3722,8 @@ const STUDIO_JA: StudioStrings = {
 	...STUDIO_EN,
 	ocrHeading: '📷 画像・手書き OCR 設定',
 	ocrEngineName: 'デフォルト OCR エンジン',
-	ocrEngineLocalOpt: '🖥️ ローカルオフライン OCR（macOS Vision / Windows OCR / Linux Tesseract）',
-	ocrEngineOpenaiOpt: '🤖 OpenAI 互換 Vision API（GPT-4o / ローカル Ollama）',
+	ocrEngineLocalOpt: '🖥️ ローカルオフライン OCR（OS 標準）',
+	ocrEngineOpenaiOpt: '🤖 OpenAI 互換 Vision API / Ollama',
 	ocrPresetName: 'Vision モデル クイックプリセット',
 	ocrEndpointName: 'Vision API エンドポイント（OpenAI 互換）',
 	ocrApiKeyName: 'Vision API キー',
@@ -3655,8 +3799,8 @@ const STUDIO_FR: StudioStrings = {
 	...STUDIO_EN,
 	ocrHeading: '📷 Paramètres OCR image & écriture manuscrite',
 	ocrEngineName: 'Moteur OCR par défaut',
-	ocrEngineLocalOpt: '🖥️ OCR local hors ligne (macOS Vision / Windows OCR / Linux Tesseract)',
-	ocrEngineOpenaiOpt: '🤖 API Vision compatible OpenAI (GPT-4o / Ollama local)',
+	ocrEngineLocalOpt: '🖥️ OCR local hors ligne (natif)',
+	ocrEngineOpenaiOpt: '🤖 API Vision OpenAI / Ollama',
 	ocrPresetName: 'Préréglages rapides de modèles Vision',
 	ocrEndpointName: 'Endpoint API Vision (compatible OpenAI)',
 	ocrApiKeyName: 'Clé API Vision',
@@ -3732,8 +3876,8 @@ const STUDIO_DE: StudioStrings = {
 	...STUDIO_EN,
 	ocrHeading: '📷 Bild- & Handschrift-OCR-Einstellungen',
 	ocrEngineName: 'Standard-OCR-Engine',
-	ocrEngineLocalOpt: '🖥️ Lokales Offline-OCR (macOS Vision / Windows OCR / Linux Tesseract)',
-	ocrEngineOpenaiOpt: '🤖 OpenAI-kompatible Vision-API (GPT-4o / Lokales Ollama)',
+	ocrEngineLocalOpt: '🖥️ Lokales Offline-OCR (nativ)',
+	ocrEngineOpenaiOpt: '🤖 OpenAI Vision-API / Ollama',
 	ocrPresetName: 'Schnell-Presets für Vision-Modelle',
 	ocrEndpointName: 'Vision-API-Endpunkt (OpenAI-kompatibel)',
 	ocrApiKeyName: 'Vision-API-Schlüssel',
@@ -3930,6 +4074,7 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 	display(): void {
 		const { containerEl } = this;
 		containerEl.empty();
+		containerEl.addClass('kt-settings-root');
 		const t = this.plugin.getStrings();
 		const s = this.plugin.getStudioStrings();
 
@@ -4159,21 +4304,56 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName(t.labelStyleName)
-			.setDesc(t.labelStyleDesc)
+			.setName(t.highlightIconModeName)
+			.setDesc(t.highlightIconModeDesc)
 			.addDropdown((dd) =>
 				dd
-					.addOption('colored-html', t.labelColored)
-					.addOption('bold-markdown', t.labelBold)
-					.addOption('tag', t.labelTag)
-					.addOption('plain', t.labelPlain)
-					.setValue(this.plugin.settings.labelStyle)
+					.addOption('color-square', t.iconModeColorSquare)
+					.addOption('color-dot', t.iconModeColorDot)
+					.addOption('color-emoji', t.iconModeColorEmoji)
+					.addOption('none', t.iconModeNone)
+					.setValue(this.plugin.settings.highlightIconMode)
 					.onChange(async (val) => {
-						this.plugin.settings.labelStyle = val as LabelRenderStyle;
+						this.plugin.settings.highlightIconMode = val as HighlightIconMode;
 						await this.plugin.saveSettings();
 						updatePreview();
 					})
 			);
+
+		new Setting(containerEl)
+			.setName(t.labelContentModeName)
+			.setDesc(t.labelContentModeDesc)
+			.addDropdown((dd) =>
+				dd
+					.addOption('none', t.labelContentNone)
+					.addOption('prefix', t.labelContentPrefix)
+					.addOption('full', t.labelContentFull)
+					.setValue(this.plugin.settings.labelContentMode)
+					.onChange(async (val) => {
+						this.plugin.settings.labelContentMode = val as LabelContentMode;
+						await this.plugin.saveSettings();
+						this.display();
+					})
+			);
+
+		if (this.plugin.settings.labelContentMode !== 'none') {
+			new Setting(containerEl)
+				.setName(t.labelStyleName)
+				.setDesc(t.labelStyleDesc)
+				.addDropdown((dd) =>
+					dd
+						.addOption('colored-html', t.labelColored)
+						.addOption('bold-markdown', t.labelBold)
+						.addOption('tag', t.labelTag)
+						.addOption('plain', t.labelPlain)
+						.setValue(this.plugin.settings.labelStyle)
+						.onChange(async (val) => {
+							this.plugin.settings.labelStyle = val as LabelRenderStyle;
+							await this.plugin.saveSettings();
+							updatePreview();
+						})
+				);
+		}
 
 		new Setting(containerEl)
 			.setName(t.noteStyleName)
@@ -4195,16 +4375,6 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName(t.iconsName)
 			.setDesc(t.iconsDesc)
-			.addText((text) =>
-				text
-					.setPlaceholder('🟨')
-					.setValue(this.plugin.settings.highlightIcon)
-					.onChange(async (val) => {
-						this.plugin.settings.highlightIcon = val;
-						await this.plugin.saveSettings();
-						updatePreview();
-					})
-			)
 			.addText((text) =>
 				text
 					.setPlaceholder('📝')
@@ -4355,6 +4525,7 @@ class KindleTransformationSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setClass('kt-setting-stacked')
 			.setName(s.ocrPresetName)
 			.setDesc(s.ocrPresetDesc)
 			.addButton((btn) =>
@@ -4894,7 +5065,7 @@ function extractHighlightMetadata(headerLine: string): {
 		}
 	}
 
-	const isBareHighlight = label.toLowerCase() === 'highlight';
+	const isBareHighlight = label.toLowerCase() === 'highlight' || label.toLowerCase() === 'h';
 	return { explicitSeq, explicitPrefix, explicitPrefixNum, label, isBareHighlight };
 }
 
@@ -4920,6 +5091,7 @@ function stripHighlightDecorators(rawText: string): string {
 	const stripped = rawText
 		.replace(/^>\s*-\s*/, '')
 		.replace(/^>\s*/, '')
+		.replace(/<span[^>]*>[■●]<\/span>/gi, '')
 		.replace(/<span[^>]*>\([^)]+\)<\/span>/gi, '')
 		.replace(/\*\*\([^)]+\)\*\*/g, '')
 		.replace(/`\[[^\]]+\]`/g, '')
@@ -5283,20 +5455,23 @@ export function resolveCardShouldCollapse(card: ExternalNoteCard, strategy: Exte
 
 function buildStyledLabelBadge(
 	style: { prefix: string; color: string; label: string },
-	labelStyle: LabelRenderStyle
+	labelStyle: LabelRenderStyle,
+	labelContentMode: LabelContentMode = 'full'
 ): string {
+	if (labelContentMode === 'none') return '';
+	const displayText = labelContentMode === 'prefix' ? style.prefix : style.label;
 	switch (labelStyle) {
 		case 'colored-html':
-			return `<span style="color: ${sanitizeHexColor(style.color)}">(${escapeHtml(style.label)})</span>`;
+			return `<span style="color: ${sanitizeHexColor(style.color)}">(${escapeHtml(displayText)})</span>`;
 		case 'bold-markdown':
-			return `**(${style.label})**`;
+			return `**(${displayText})**`;
 		case 'tag': {
-			const tag = sanitizeTag(style.label);
-			return tag ? `#${tag}` : `(${style.label})`;
+			const tag = sanitizeTag(displayText);
+			return tag ? `#${tag}` : `(${displayText})`;
 		}
 		case 'plain':
 		default:
-			return `(${style.label})`;
+			return `(${displayText})`;
 	}
 }
 
@@ -5477,13 +5652,22 @@ export function applyExternalNotesToMarkdown(
 
 		// Bare Highlight Classification Upgrade (never adds [#N] numbering!)
 		if (hl.isBareHighlight && upgradeStyle && hl.headerLineIndex < lines.length) {
-			const newBadge = buildStyledLabelBadge(upgradeStyle, plugin.settings.labelStyle);
+			const newBadge = buildStyledLabelBadge(upgradeStyle, plugin.settings.labelStyle, plugin.settings.labelContentMode);
+			const newMarker = buildHighlightMarker(upgradeStyle.color, plugin.settings.highlightIconMode);
 			const oldLine = lines[hl.headerLineIndex];
-			const upgradedLine = oldLine
-				.replace(/<span[^>]*>\(Highlight\)<\/span>/i, newBadge)
-				.replace(/\*\*\(Highlight\)\*\*/i, newBadge)
-				.replace(/#Highlight\b/i, newBadge)
-				.replace(/\(Highlight\)/i, newBadge);
+			let upgradedLine = oldLine;
+			if (newMarker) {
+				upgradedLine = upgradedLine
+					.replace(/<span[^>]*>[■●]<\/span>/i, newMarker)
+					.replace(/[🟥🟧🟨🟩🟦🟪🟫⬛⬜]/u, newMarker);
+			}
+			if (newBadge) {
+				upgradedLine = upgradedLine
+					.replace(/<span[^>]*>\((?:Highlight|H)\)<\/span>/i, newBadge)
+					.replace(/\*\*\((?:Highlight|H)\)\*\*/i, newBadge)
+					.replace(/#(?:Highlight|H)\b/i, newBadge)
+					.replace(/\((?:Highlight|H)\)/i, newBadge);
+			}
 			if (upgradedLine !== oldLine) {
 				lines[hl.headerLineIndex] = upgradedLine;
 				upgradedCount++;
@@ -5504,12 +5688,20 @@ class BookNoteSuggestModal extends FuzzySuggestModal<TFile> {
 	private s: StudioStrings;
 	private onChoose: (file: TFile) => void;
 
-	constructor(app: App, s: StudioStrings, onChoose: (file: TFile) => void) {
+	constructor(app: App, s: StudioStrings, targetFolderPath: string, onChoose: (file: TFile) => void) {
 		super(app);
 		this.s = s;
 		this.onChoose = onChoose;
 		this.setPlaceholder(s.bookSuggestPlaceholder);
-		const allMd = collectMarkdownFilesInFolder(app.vault.getRoot(), true);
+		let allMd: TFile[] = [];
+		if (targetFolderPath) {
+			const folder = app.vault.getAbstractFileByPath(targetFolderPath);
+			if (folder instanceof TFolder) {
+				allMd = collectMarkdownFilesInFolder(folder, true);
+			}
+		} else {
+			allMd = collectMarkdownFilesInFolder(app.vault.getRoot(), true);
+		}
 		this.files = allMd.sort((a, b) => {
 			const fmA = app.metadataCache.getFileCache(a)?.frontmatter;
 			const fmB = app.metadataCache.getFileCache(b)?.frontmatter;
@@ -6476,19 +6668,28 @@ class ExternalNoteWorkbenchView extends ItemView {
 				this.openOcrModal(pastedImages);
 			}
 		});
-		const active = this.app.workspace.getActiveFile();
-		if (active && active.extension === 'md' && !active.path.includes('_kt-backups/')) {
-			const content = await this.app.vault.read(active);
-			const parsed = parseTargetMarkdownHighlights(content, this.plugin.settings.reviewHeading);
-			if (parsed.length > 0) {
-				this.targetFile = active;
-				this.highlights = parsed;
-			}
-		}
+		this.resetWorkbenchState();
 		this.render();
 	}
 
+	private resetWorkbenchState() {
+		this.targetFile = null;
+		this.highlights = [];
+		this.cards = [];
+		this.draggedCardId = null;
+		this.editingCardId = null;
+		this.showExistingNotes = false;
+		this.expandedExistingHlIds.clear();
+		this.collapsedExistingHlIds.clear();
+		this.filterMode = 'all';
+		this.activeTab = 'workbench';
+		this.shelfQuery = '';
+		this.shelfBooks = [];
+		this.shelfLoaded = false;
+	}
+
 	async onClose() {
+		this.resetWorkbenchState();
 		this.contentEl.empty();
 	}
 
@@ -6504,7 +6705,7 @@ class ExternalNoteWorkbenchView extends ItemView {
 	}
 
 	private openBookSearchModal() {
-		new BookNoteSuggestModal(this.app, this.plugin.getStudioStrings(), async (chosen) => {
+		new BookNoteSuggestModal(this.app, this.plugin.getStudioStrings(), this.plugin.getEffectiveFolderPath(), async (chosen) => {
 			await this.loadTargetFile(chosen);
 			this.render();
 		}).open();
@@ -6627,9 +6828,8 @@ class ExternalNoteWorkbenchView extends ItemView {
 	}
 
 	private async refreshBookshelf() {
-		const configuredDir = this.plugin.settings.defaultFolder
-			? normalizePath(this.plugin.settings.defaultFolder).replace(/\/+$/, '')
-			: '';
+		const effectiveDir = this.plugin.getEffectiveFolderPath();
+		const configuredDir = effectiveDir ? normalizePath(effectiveDir).replace(/\/+$/, '') : '';
 		const folderPrefix = configuredDir ? `${configuredDir}/` : '';
 		const rootFolder = configuredDir
 			? this.app.vault.getAbstractFileByPath(configuredDir)
@@ -6660,8 +6860,9 @@ class ExternalNoteWorkbenchView extends ItemView {
 		const shelfRoot = root.createDiv({ cls: 'kt-shelf-root' });
 		const bar = shelfRoot.createDiv({ cls: 'kt-shelf-bar' });
 		const leftBar = bar.createDiv({ cls: 'kt-wb-toolbar-group' });
-		const folderBadgeText = this.plugin.settings.defaultFolder
-			? s.bookshelfFolderLabel(this.plugin.settings.defaultFolder)
+		const effectiveFolder = this.plugin.getEffectiveFolderPath();
+		const folderBadgeText = effectiveFolder
+			? s.bookshelfFolderLabel(effectiveFolder)
 			: s.bookshelfFolderUnset;
 		leftBar.createSpan({ text: folderBadgeText, cls: 'kt-wb-badge' });
 
