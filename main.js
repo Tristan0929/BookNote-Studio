@@ -652,6 +652,17 @@ class KindleTransformationPlugin extends obsidian_1.Plugin {
     getStrings() {
         return I18N[resolveLanguage(this.settings.language)];
     }
+    getStudioStrings() {
+        return I18N_STUDIO[resolveLanguage(this.settings.language)];
+    }
+    refreshOpenWorkbenches() {
+        const leaves = this.app.workspace.getLeavesOfType(exports.VIEW_TYPE_EXTERNAL_WORKBENCH);
+        for (const leaf of leaves) {
+            if (leaf.view instanceof ExternalNoteWorkbenchView) {
+                leaf.view.render();
+            }
+        }
+    }
     openFilePicker() {
         new TransformationModal(this.app, this.getStrings(), async (files) => {
             await this.importReadingFiles(files, this.settings.openAfterImport);
@@ -2492,6 +2503,720 @@ const I18N = {
         previewNote3: 'L: Kernargument später ausarbeiten'
     }
 };
+const STUDIO_EN = {
+    ocrHeading: '📷 Image & Handwriting OCR Settings',
+    ocrEngineName: 'Default OCR engine',
+    ocrEngineDesc: 'Local offline OCR auto-adapts to macOS (Apple Vision), Windows (WinRT OCR), and Linux (Tesseract). For messy cursive handwriting, use a Vision LLM API or local Ollama (qwen2.5vl).',
+    ocrEngineLocalOpt: '🖥️ Local Offline OCR (macOS Vision / Windows OCR / Linux Tesseract)',
+    ocrEngineOpenaiOpt: '🤖 OpenAI-Compatible Vision API (GPT-4o / SiliconFlow / Zhipu / Local Ollama)',
+    ocrEngineGeminiOpt: '✨ Google Gemini Vision API',
+    ocrPresetName: 'Quick Vision model presets',
+    ocrPresetDesc: 'One-click fill for popular Vision LLM endpoints and model names, ideal for high-accuracy handwriting OCR.',
+    ocrPresetOllamaBtn: 'Local Ollama (Offline)',
+    ocrPresetOllamaNotice: 'Filled local Ollama (qwen2.5vl:7b) preset.',
+    ocrPresetZhipuBtn: 'Zhipu Free GLM-4V-Flash',
+    ocrPresetZhipuNotice: 'Filled Zhipu glm-4v-flash preset. Add your API key to start recognizing handwriting.',
+    ocrPresetSiliconBtn: 'SiliconFlow Qwen2.5-VL',
+    ocrPresetSiliconNotice: 'Filled SiliconFlow Qwen2.5-VL-72B preset.',
+    ocrEndpointName: 'Vision API Endpoint (OpenAI-compatible)',
+    ocrEndpointDesc: 'e.g. https://api.openai.com/v1/chat/completions, SiliconFlow, OpenRouter, or local Ollama.',
+    ocrApiKeyName: 'Vision API Key',
+    ocrApiKeyDesc: 'Stored locally in plugin data.json only. Leave blank for local macOS Vision or unauthenticated local Ollama.',
+    ocrModelName: 'Vision model name',
+    ocrModelDesc: 'OpenAI-compatible examples: gpt-4o-mini, Qwen/Qwen2.5-VL-72B-Instruct; Gemini example: gemini-2.5-flash.',
+    ocrPromptName: 'Custom OCR prompt (optional)',
+    ocrPromptDesc: 'Leave blank to use the built-in reading-notes prompt (preserves #1 / Q1 / 1. anchors and blank-line breaks).',
+    ocrPromptPlaceholder: 'Leave blank to use default reading-notes OCR prompt…',
+    ocrGuideSummary: '📖 Vision OCR API Setup Guide (Free tiers & official links)',
+    ocrGuideIntro: 'Local Offline OCR works well for printed text and neat handwriting. For messy cursive notes, configure any Vision model below in 1 minute:',
+    ocrGuideZhipuName: 'Zhipu GLM-4V-Flash (Free tier, strong on Chinese cursive handwriting)',
+    ocrGuideZhipuStep: 'Sign in and create an API key → click "Zhipu Free GLM-4V-Flash" above → paste your key.',
+    ocrGuideSiliconName: 'SiliconFlow Qwen2.5-VL-72B (Free starter credits, top-tier handwriting OCR)',
+    ocrGuideSiliconStep: 'Create an API key → click "SiliconFlow Qwen2.5-VL" above → paste your key.',
+    ocrGuideGeminiName: 'Google Gemini 2.5 Flash (Free tier, strong multilingual OCR)',
+    ocrGuideGeminiStep: 'Click Create API key → set engine to "Google Gemini Vision API" → set model to gemini-2.5-flash and paste your key.',
+    ocrGuideOllamaName: 'Local Ollama (100% offline & free on macOS / Windows / Linux)',
+    ocrGuideOllamaStep: 'Install Ollama, run `ollama run qwen2.5vl:7b` in terminal → click "Local Ollama (Offline)" above (no API key needed).',
+    ocrErrMobile: 'Local offline OCR is not supported on mobile. Please switch to a Vision LLM API in Settings or the OCR modal.',
+    ocrErrNoLocalProc: 'Unable to invoke local OS processes in this environment. Please switch to a Vision LLM API.',
+    ocrErrLinuxTesseract: 'Linux local offline OCR requires tesseract-ocr (e.g. sudo apt install tesseract-ocr), or use local Ollama (qwen2.5vl) / Vision LLM API.',
+    ocrErrVisionHttp: (status, body) => `Vision API returned HTTP ${status}: ${body}`,
+    ocrErrVisionEmpty: 'Vision API returned no readable text.',
+    ocrErrGeminiNoKey: 'Please enter your Google Gemini API key in plugin settings first.',
+    ocrErrGeminiHttp: (status, body) => `Gemini API returned HTTP ${status}: ${body}`,
+    ocrErrGeminiEmpty: 'Gemini API returned no readable text.',
+    ocrModalTitle: '📷 Handwriting / Photo / Screenshot OCR',
+    ocrModalDesc: 'Press Cmd+V / Ctrl+V to paste screenshots or drop multiple photos. Edit the recognized text anytime and parse it into external note cards.',
+    ocrModalEngineLocal: '🖥️ Local Offline OCR (macOS / Win / Linux)',
+    ocrModalEngineOpenai: '🤖 OpenAI-Compatible Vision API / Ollama',
+    ocrModalAddImg: '➕ Add Images',
+    ocrModalRerun: '🔄 Re-run OCR',
+    ocrModalMergeLines: 'Merge wrapped lines by numbering',
+    ocrModalTextareaPlaceholder: 'Recognized text will appear here. Edit directly, add #1 / Q1 / ① anchors, or separate cards with blank lines…',
+    ocrModalClearText: '🗑️ Clear Text',
+    ocrModalClearedStatus: 'Recognized text cleared.',
+    ocrModalCancel: 'Cancel',
+    ocrModalParseBtn: '📝 Parse into External Note Cards',
+    ocrModalNoTextNotice: 'No recognized text to parse.',
+    ocrSourceLocal: 'Image OCR (Local)',
+    ocrSourceGemini: 'Image OCR (Gemini)',
+    ocrSourceAi: 'Image OCR (AI)',
+    ocrStatusHint: '📎 Press Cmd+V / Ctrl+V to paste a screenshot, or drop photos to start OCR automatically.',
+    ocrDropHint: 'Drop book page photos, handwritten notes, or screenshots here, or press Cmd+V / Ctrl+V to paste',
+    ocrAddImgFirstNotice: 'Please add or paste at least one image first.',
+    ocrRunningStatus: (cur, total, name) => `⏳ Recognizing ${cur} / ${total}: ${name}…`,
+    ocrDoneStatus: (total) => `✅ OCR complete (${total} image${total === 1 ? '' : 's'}). Edit any typos below or switch to a Vision LLM API to retry.`,
+    ocrEmptyResultStatus: '⚠️ No text detected in the image. Try switching to a Vision LLM API.',
+    ocrFailedStatus: (msg) => `⚠️ OCR failed: ${msg}`,
+    matchExactAnchor: (anchor) => `L1 Exact Anchor (${anchor})`,
+    matchExactSeq: (num) => `L1 Exact Seq (#${num})`,
+    matchVirtualSeq: (num) => `L1 Virtual Seq (#${num})`,
+    matchKeyword: 'L2 Keyword Match',
+    matchManualDrag: 'Manual Drag',
+    matchManualAssign: 'Manual Assign',
+    defaultNoteTitle: 'Note',
+    bookSuggestPlaceholder: 'Search book notes by title or path (imported highlight notes shown first)…',
+    bookSuggestItem: (basename, count, folderPrefix) => `📖 ${basename} (${count} highlight${count === 1 ? '' : 's'})${folderPrefix}`,
+    importModalTitle: '📥 Import Highlights (Drop File or Paste)',
+    importModalDesc: 'Supports Kindle, WeRead, Apple Books, KOReader, Kobo, Readest, Thorium, Boox & Moon+ Reader. You can also drop files directly onto the right canvas.',
+    importModalDropText: '📎 Drop highlight files (.html / .txt / .json / .md / .annotation / .mrexpt), or click to browse',
+    importModalDivider: 'or paste highlights directly',
+    importModalTitlePlaceholder: 'Book title (optional; auto-detected for WeRead / Apple Books Excerpts)',
+    importModalContentPlaceholder: 'Paste highlight text here (supports WeRead ◆/>>, Apple Books sidebar or Excerpt From, etc.)…',
+    importModalCancel: 'Cancel',
+    importModalSubmit: '📥 Parse & Import to Studio',
+    importModalEmptyNotice: 'Please paste highlight text or choose a file above.',
+    backupModalTitle: '🛡️ Backup Manager (Restore or Batch Clean)',
+    backupCreateSnapshotBtn: (bookName) => `📸 Create Snapshot for "${bookName}"`,
+    backupCreatedNotice: (path) => `📸 Manual backup created: ${path}`,
+    backupClearBookBtn: (count) => `🧹 Clear This Book's Backups (${count})`,
+    backupClearedBookNotice: (count) => `🧹 Moved ${count} backup(s) for this book to system trash.`,
+    backupClearAllBtn: (count) => `🗑️ Clear All Backups (${count})`,
+    backupClearedAllNotice: (count) => `🗑️ Moved all ${count} backup(s) to system trash.`,
+    backupEmpty: 'No backup snapshots yet. Enable "Backup before write" or click the button above to create one.',
+    backupCurrentBookBadge: 'Current',
+    backupRestoreBtn: 'Restore',
+    backupRestoredNotice: (bookName, snapName) => `♻️ Restored "${bookName}" to snapshot ${snapName}`,
+    backupViewBtn: 'View',
+    backupDeleteBtn: 'Delete',
+    backupDeletedNotice: (snapName) => `Moved backup to trash: ${snapName}`,
+    coverModalTitle: (bookTitle) => `🎨 Custom Cover · ${bookTitle}`,
+    coverModalDesc: 'Paste an image URL (e.g. Amazon / Goodreads / Douban cover) or pick a built-in color theme.',
+    coverModalUrlPlaceholder: 'Cover image URL (leave blank to use a color theme below)',
+    coverModalCancel: 'Cancel',
+    coverModalSave: '💾 Save Cover',
+    coverThemeLabels: {
+        amber: 'Warm Amber',
+        slate: 'Deep Slate',
+        forest: 'Forest Pine',
+        burgundy: 'Velvet Burgundy',
+        indigo: 'Midnight Indigo',
+        terracotta: 'Terracotta'
+    },
+    tabStudio: '✨ Studio',
+    tabBookshelf: '📚 Bookshelf',
+    selectBookBtn: '🔍 Search / Select Book Note',
+    importHighlightsBtn: '📥 Import Highlights',
+    strategySmart: 'Smart Layout',
+    strategyInline: 'All Inline',
+    strategyCollapsible: 'All Collapsible',
+    autoMatchBtn: '✨ Auto-Match',
+    writeNotesBtn: (count) => `💾 Write Notes (${count})`,
+    backupBeforeWrite: 'Backup before write',
+    backupsBtn: (count) => `🛡️ Backups (${count})`,
+    bookshelfFolderLabel: (folder) => `📂 Bookshelf Folder: ${folder}`,
+    bookshelfFolderUnset: '📂 Bookshelf Folder: Not set (showing plugin-imported books; set a folder in Settings)',
+    bookshelfSearchPlaceholder: '🔍 Search book titles…',
+    bookshelfViewGrid: '🗂️ Shelf Grid',
+    bookshelfViewKanban: '📋 Kanban View',
+    bookshelfRefreshBtn: '🔄 Refresh Shelf',
+    bookshelfScanning: '⏳ Scanning your book notes…',
+    bookshelfEmpty: 'No imported book notes found yet. Click "📥 Import Highlights" at the top to import your first book!',
+    bookshelfHighlightsCount: (n) => `✨ ${n} highlight${n === 1 ? '' : 's'}`,
+    bookshelfExtNotesCount: (n) => `📝 ${n} ext. note${n === 1 ? '' : 's'}`,
+    statusReading: '📖 Reading',
+    statusReviewing: '✨ Reviewing',
+    statusDone: '✅ Done',
+    customCoverTooltip: 'Custom Cover',
+    extNotesTitle: (count) => `📝 External Notes (${count})`,
+    ocrBtn: '📷 Image OCR',
+    clearBtn: 'Clear',
+    extDropzoneText: '📎 Drop external notes (.docx / .md / .txt) or handwritten/screenshot images (Cmd+V)',
+    pasteSummary: '📋 Or paste Apple Notes / Memos / plain text directly',
+    pastePlaceholder: 'Paste note text (supports #1, Q1, 1. numbering; separate cards with blank lines)…',
+    pasteAddBtn: 'Parse & Add',
+    pasteSourceLabel: 'Pasted Note',
+    filterAll: (n) => `All (${n})`,
+    filterUnassigned: (n) => `Unassigned (${n})`,
+    filterMatched: (n) => `Matched (${n})`,
+    extEmptyFirstStep: 'Step 1: Drop Word (.docx), Markdown, or plain-text notes here, then drag them onto the matching highlights on the right.',
+    extEmptyFiltered: 'No note cards match the current filter.',
+    cardTagPrefix: (prefix) => `Tag:${prefix}`,
+    cardSaveBtn: '💾 Save',
+    cardEmptyNotice: 'Note content cannot be empty.',
+    cardCancelBtn: 'Cancel',
+    cardAssignPlaceholder: 'Drag or select target highlight…',
+    cardEditTooltip: 'Edit this note',
+    cardModeCollapse: '📁 Collapse',
+    cardModeInline: '✨ Inline',
+    layoutCard: 'Card Layout',
+    layoutOutline: 'Chapter Outline',
+    canvasTitleLoaded: (basename, count, layout) => `📖 ${basename} (${count} highlight${count === 1 ? '' : 's'} · ${layout})`,
+    canvasTitleEmpty: '📖 Book Highlights Canvas',
+    existingNotesBtn: (count) => `👁️ Existing Notes (${count})`,
+    existingNotesCollapseTip: 'Click to collapse all existing notes (show highlights only)',
+    existingNotesExpandTip: 'Click to expand all existing notes under highlights',
+    openNoteBtn: 'Open Note ↗',
+    clearCanvasTooltip: 'Clear the current Studio canvas only without modifying or deleting the book note file',
+    canvasEmptyBookTitle: (basename) => `"${basename}" has no alignable highlights yet`,
+    canvasEmptyNoBookTitle: 'Drop a reader export file, or search an existing book note',
+    canvasEmptyBookDesc: 'Drop a Kindle, WeRead, KOReader, Kobo, Boox, or Moon+ Reader export file here to import a new book, or switch to another book note.',
+    canvasEmptyNoBookDesc: 'Supports Kindle (.html / My Clippings.txt), WeRead (.txt), KOReader (.json), Kobo, Readest (.md), Thorium (.annotation), Boox (.txt), Moon+ Reader (.mrexpt), or direct paste.',
+    canvasCtaImport: '📥 Import or Paste Highlights',
+    canvasCtaSearch: '🔍 Search Existing Book Notes',
+    virtualIndexLabel: (idx) => `#${idx} (screen only)`,
+    hlExistingPill: (count, expanded) => `📝 ${count} existing note${count === 1 ? '' : 's'} ${expanded ? '▴' : '▾'}`,
+    hlExistingHeader: '💾 Saved notes (drag more cards here to append)',
+    previewCollapsible: '📁 Collapsible preview',
+    previewInlineIndent: '✨ Inline (smart indent preview)',
+    previewInline: '✨ Inline preview',
+    switchToInlineBtn: 'To Inline',
+    switchToCollapseBtn: 'To Collapse',
+    detachBtn: 'Unlink',
+    customTitlePlaceholder: (defaultTitle) => `${defaultTitle} (click to customize summary title)`,
+    noticeInvalidReaderFile: 'Please select a valid reader export file (Kindle / WeRead / KOReader / Kobo / Apple Books / Boox / Moon+ Reader).',
+    noticeImportFailed: (msg) => `⚠️ Failed to import book highlights: ${msg}`,
+    noticeOcrParsed: (count, matched) => `✨ OCR parsed ${count} external note${count === 1 ? '' : 's'}${matched > 0 ? ` (${matched} auto-matched)` : ''}`,
+    noticeUnsupportedExtFile: (name) => `⚠️ Unsupported external note format: ${name} (supports .docx / .md / .txt and images)`,
+    noticeParseFailed: (name, msg) => `⚠️ Failed to parse ${name}: ${msg}`,
+    noticeExtParsed: (count, matched) => `✨ Parsed ${count} external note${count === 1 ? '' : 's'}${matched > 0 ? ` (${matched} auto-matched)` : ''}`,
+    noticePasteParsed: (count, matched) => `✨ Parsed ${count} pasted note${count === 1 ? '' : 's'}${matched > 0 ? ` (${matched} auto-matched)` : ''}`,
+    noticeSelectBookFirst: 'Please import highlights or select an existing book note on the right first.',
+    noticeAddExtNotesFirst: 'Please drop external notes or paste text on the left first.',
+    noticeAutoMatchDone: (count) => `✨ Auto-match complete: ${count} new note${count === 1 ? '' : 's'} matched.`,
+    noticeSelectTargetBook: 'Please import or select a target book note first.',
+    noticeNoMatchedNotes: 'No matched external notes yet. Click "Auto-Match" or drag left cards onto right highlights.',
+    noticeSkippedDuplicates: (count) => `✅ These external notes were already written (skipped ${count} duplicate${count === 1 ? '' : 's'}).`,
+    noticeNothingToWrite: 'Nothing new to write.',
+    noticeWriteSuccess: (inserted, upgraded, backupPath) => {
+        const upg = upgraded > 0 ? `, upgraded ${upgraded} highlight label${upgraded === 1 ? '' : 's'}` : '';
+        const bak = backupPath ? ` · Backed up to ${backupPath}` : '';
+        return `🎉 Wrote ${inserted} external note${inserted === 1 ? '' : 's'}${upg}${bak}`;
+    }
+};
+const STUDIO_ZH = {
+    ocrHeading: '📷 图片 / 手写 OCR 设置',
+    ocrEngineName: '默认 OCR 识别引擎',
+    ocrEngineDesc: '本机离线引擎自动适配 macOS (Apple Vision) / Windows (WinRT OCR) / Linux (Tesseract)；遇到极度潦草的中文连笔手写体时，强烈建议切换为视觉大模型 API 或本地 Ollama (qwen2.5vl)。',
+    ocrEngineLocalOpt: '🖥️ 本机离线 OCR（macOS Vision / Windows OCR / Linux Tesseract）',
+    ocrEngineOpenaiOpt: '🤖 OpenAI 兼容视觉 API（GPT-4o / 硅基流动 / 智谱 / 本地 Ollama）',
+    ocrEngineGeminiOpt: '✨ Google Gemini Vision API',
+    ocrPresetName: '快捷填充视觉模型预设',
+    ocrPresetDesc: '一键填入常用视觉大模型地址与模型名，适合潦草手写体高精度识别。',
+    ocrPresetOllamaBtn: '本地 Ollama (离线)',
+    ocrPresetOllamaNotice: '已填入本地 Ollama (qwen2.5vl:7b) 配置',
+    ocrPresetZhipuBtn: '智谱免费 GLM-4V-Flash',
+    ocrPresetZhipuNotice: '已填入智谱 glm-4v-flash 配置，只需填 API Key 即可免费识别潦草手写',
+    ocrPresetSiliconBtn: '硅基流动 Qwen2.5-VL',
+    ocrPresetSiliconNotice: '已填入硅基流动 Qwen2.5-VL-72B 配置',
+    ocrEndpointName: '视觉 API Endpoint（OpenAI 兼容模式）',
+    ocrEndpointDesc: '例如 https://api.openai.com/v1/chat/completions 或硅基流动 / OpenRouter / 本地 Ollama 地址。',
+    ocrApiKeyName: '视觉 API Key',
+    ocrApiKeyDesc: '仅保存在本地插件 data.json 中；使用 macOS 本地 Vision 或无鉴权本地 Ollama 时可留空。',
+    ocrModelName: '视觉模型名称',
+    ocrModelDesc: 'OpenAI 兼容模式示例：gpt-4o-mini、Qwen/Qwen2.5-VL-72B-Instruct；Gemini 模式示例：gemini-2.5-flash。',
+    ocrPromptName: '自定义 OCR 提示词（可选）',
+    ocrPromptDesc: '留空则使用内置的读书笔记专用提示词（自动保留 #1 / Q1 / 1. 等序号锚点并按空行分段）。',
+    ocrPromptPlaceholder: '留空使用默认读书笔记 OCR 提示词…',
+    ocrGuideSummary: '📖 视觉 OCR API 配置指南（免费额度获取与官网直达）',
+    ocrGuideIntro: '日常印刷体与工整手写用默认「本机离线 OCR」即可；遇到极度潦草的中文连笔手写体，按下面任意一种方式 1 分钟配好视觉模型，准确率立升：',
+    ocrGuideZhipuName: '智谱 GLM-4V-Flash（免费，中文连笔手写很强）',
+    ocrGuideZhipuStep: '注册登录后创建 API Key → 回来点上方「智谱免费 GLM-4V-Flash」预设按钮 → 粘贴 Key 即可。',
+    ocrGuideSiliconName: '硅基流动 Qwen2.5-VL-72B（新用户送额度，顶级中文手写识别）',
+    ocrGuideSiliconStep: '创建 API Key → 点上方「硅基流动 Qwen2.5-VL」预设按钮 → 粘贴 Key 即可。',
+    ocrGuideGeminiName: 'Google Gemini 2.5 Flash（有免费层，中英日多语言全能）',
+    ocrGuideGeminiStep: '点 Create API key → 将上方引擎选为「Google Gemini Vision API」→ 模型填 gemini-2.5-flash 并粘贴 Key。',
+    ocrGuideOllamaName: '本地 Ollama（100% 离线免费，Mac / Windows / Linux 全平台通用）',
+    ocrGuideOllamaStep: '安装 Ollama 后在终端运行 ollama run qwen2.5vl:7b → 点上方「本地 Ollama (离线)」预设，API Key 留空即可。',
+    ocrErrMobile: '移动端不支持本机离线 OCR，请在设置或弹窗中切换为视觉大模型 API。',
+    ocrErrNoLocalProc: '当前环境无法调用系统本地进程，请切换为视觉大模型 API。',
+    ocrErrLinuxTesseract: 'Linux 本地离线 OCR 需要安装 tesseract-ocr（如 sudo apt install tesseract-ocr tesseract-ocr-chi-sim），或直接使用本地 Ollama (qwen2.5vl) / 视觉大模型 API。',
+    ocrErrVisionHttp: (status, body) => `视觉 API 返回 HTTP ${status}: ${body}`,
+    ocrErrVisionEmpty: '视觉 API 未返回有效文本内容。',
+    ocrErrGeminiNoKey: '请先在插件设置中填写 Google Gemini API Key。',
+    ocrErrGeminiHttp: (status, body) => `Gemini API 返回 HTTP ${status}: ${body}`,
+    ocrErrGeminiEmpty: 'Gemini API 未返回有效识别文本。',
+    ocrModalTitle: '📷 手写 / 拍照 / 截图 OCR 识别',
+    ocrModalDesc: '支持直接按 Cmd+V / Ctrl+V 粘贴截图或拖入多张照片；识别后可随时修改文字并解析为左侧外部笔记卡片。',
+    ocrModalEngineLocal: '🖥️ 本机离线 OCR（macOS / Win / Linux）',
+    ocrModalEngineOpenai: '🤖 OpenAI 兼容视觉 API / Ollama',
+    ocrModalAddImg: '➕ 添加图片',
+    ocrModalRerun: '🔄 重新识别',
+    ocrModalMergeLines: '按序号合并换行',
+    ocrModalTextareaPlaceholder: '识别出的文字将显示在这里，你可以直接修改、补上 #1 / Q1 / ① 锚点或用空行分段…',
+    ocrModalClearText: '🗑️ 清空文本',
+    ocrModalClearedStatus: '已清空识别文本。',
+    ocrModalCancel: '取消',
+    ocrModalParseBtn: '📝 解析为外部笔记卡片',
+    ocrModalNoTextNotice: '暂无可解析的识别文本。',
+    ocrSourceLocal: '图片 OCR (本机)',
+    ocrSourceGemini: '图片 OCR (Gemini)',
+    ocrSourceAi: '图片 OCR (AI)',
+    ocrStatusHint: '📎 直接按 Cmd+V 粘贴截图、点「添加图片」或拖入照片即可自动识别。',
+    ocrDropHint: '把纸质书拍照、手写笔记照片或截图拖到这里，或直接按 Cmd+V 粘贴截图',
+    ocrAddImgFirstNotice: '请先添加或粘贴至少一张图片。',
+    ocrRunningStatus: (cur, total, name) => `⏳ 正在识别第 ${cur} / ${total} 张：${name}…`,
+    ocrDoneStatus: (total) => `✅ 识别完成（共 ${total} 张图片）。如有连笔错字可直接修改，或切换为视觉大模型 API 重试。`,
+    ocrEmptyResultStatus: '⚠️ 未在图片中识别到文字，建议切换为视觉大模型 API 重新识别。',
+    ocrFailedStatus: (msg) => `⚠️ 识别失败：${msg}`,
+    matchExactAnchor: (anchor) => `L1 精确锚点 (${anchor})`,
+    matchExactSeq: (num) => `L1 精确序号 (#${num})`,
+    matchVirtualSeq: (num) => `L1 虚拟序号 (#${num})`,
+    matchKeyword: 'L2 关键词匹配',
+    matchManualDrag: '手动拖拽',
+    matchManualAssign: '手动指定',
+    defaultNoteTitle: '笔记',
+    bookSuggestPlaceholder: '输入书名或路径搜索已有书笔记（优先显示已导入的高亮笔记）…',
+    bookSuggestItem: (basename, count, folderPrefix) => `📖 ${basename} (${count} 条高亮)${folderPrefix}`,
+    importModalTitle: '📥 导入书摘（拖入文件或直接粘贴）',
+    importModalDesc: '支持 Kindle / 微信读书 / Apple Books / KOReader / Kobo / 华为阅读 / Boox / 静读天下；也可直接把文件拖到右侧画布。',
+    importModalDropText: '📎 拖入书摘文件（.html / .txt / .json / .md / .annotation / .mrexpt），或点击选择',
+    importModalDivider: '或直接粘贴书摘',
+    importModalTitlePlaceholder: '书名（可选，微信读书 / Apple Books Excerpt 通常会自动识别）',
+    importModalContentPlaceholder: '在此粘贴书摘内容（支持微信读书 ◆/>>、Apple Books 侧栏全选复制或 Excerpt From、华为阅读等）…',
+    importModalCancel: '取消',
+    importModalSubmit: '📥 解析并导入 Studio',
+    importModalEmptyNotice: '请先粘贴书摘内容，或在上方选择文件。',
+    backupModalTitle: '🛡️ 备份管理（可随时恢复或批量清理）',
+    backupCreateSnapshotBtn: (bookName) => `📸 立即为《${bookName}》创建快照`,
+    backupCreatedNotice: (path) => `📸 已创建手动备份：${path}`,
+    backupClearBookBtn: (count) => `🧹 一键清空本书备份 (${count})`,
+    backupClearedBookNotice: (count) => `🧹 已将本书 ${count} 份备份移入系统回收站（可恢复）。`,
+    backupClearAllBtn: (count) => `🗑️ 一键清空全部备份 (${count})`,
+    backupClearedAllNotice: (count) => `🗑️ 已将全部 ${count} 份备份移入系统回收站（可恢复）。`,
+    backupEmpty: '当前没有任何备份快照。勾选「写前备份」或点击上方按钮即可随时创建。',
+    backupCurrentBookBadge: '当前书',
+    backupRestoreBtn: '恢复',
+    backupRestoredNotice: (bookName, snapName) => `♻️ 已恢复《${bookName}》至快照 ${snapName}`,
+    backupViewBtn: '查看',
+    backupDeleteBtn: '删除',
+    backupDeletedNotice: (snapName) => `已将备份移入回收站：${snapName}`,
+    coverModalTitle: (bookTitle) => `🎨 自定义封面 · ${bookTitle}`,
+    coverModalDesc: '可粘贴网络图片链接（如豆瓣/Amazon 封面 URL）或直接选用内置配色主题。',
+    coverModalUrlPlaceholder: '封面图片 URL（留空则使用下方配色主题）',
+    coverModalCancel: '取消',
+    coverModalSave: '💾 保存封面',
+    coverThemeLabels: {
+        amber: '暖琥珀',
+        slate: '深青灰',
+        forest: '墨绿松',
+        burgundy: '酒红丝绒',
+        indigo: '午夜蓝',
+        terracotta: '陶土棕'
+    },
+    tabStudio: '✨ Studio',
+    tabBookshelf: '📚 书架',
+    selectBookBtn: '🔍 搜索 / 选择书笔记',
+    importHighlightsBtn: '📥 导入书摘',
+    strategySmart: '智能排版',
+    strategyInline: '全部内联',
+    strategyCollapsible: '全部折叠',
+    autoMatchBtn: '✨ 智能匹配',
+    writeNotesBtn: (count) => `💾 写入笔记 (${count})`,
+    backupBeforeWrite: '写前备份',
+    backupsBtn: (count) => `🛡️ 备份 (${count})`,
+    bookshelfFolderLabel: (folder) => `📂 书架目录：${folder}`,
+    bookshelfFolderUnset: '📂 书架目录：未指定（仅显示插件导入的书笔记，可在设置中指定文件夹）',
+    bookshelfSearchPlaceholder: '🔍 搜索书名…',
+    bookshelfViewGrid: '🗂️ 书架网格',
+    bookshelfViewKanban: '📋 看板视图',
+    bookshelfRefreshBtn: '🔄 刷新书架',
+    bookshelfScanning: '⏳ 正在扫描你的书笔记…',
+    bookshelfEmpty: '还没有找到已导入的书笔记。点击顶部「📥 导入书摘」导入第一本书吧！',
+    bookshelfHighlightsCount: (n) => `✨ ${n} 条高亮`,
+    bookshelfExtNotesCount: (n) => `📝 ${n} 条外部笔记`,
+    statusReading: '📖 在读',
+    statusReviewing: '✨ 待整理',
+    statusDone: '✅ 已完成',
+    customCoverTooltip: '自定义封面',
+    extNotesTitle: (count) => `📝 外部笔记 (${count})`,
+    ocrBtn: '📷 图片 OCR',
+    clearBtn: '清空',
+    extDropzoneText: '📎 拖入外部笔记（.docx / .md / .txt）或手写/截图图片（支持 Cmd+V）',
+    pasteSummary: '📋 或直接粘贴 Apple Notes / 备忘录 / 微信文本',
+    pastePlaceholder: '粘贴笔记文本（支持 #1、Q1、1. 等序号，空行分段）…',
+    pasteAddBtn: '解析加入',
+    pasteSourceLabel: '备忘录 / 粘贴',
+    filterAll: (n) => `全部 (${n})`,
+    filterUnassigned: (n) => `未分配 (${n})`,
+    filterMatched: (n) => `已匹配 (${n})`,
+    extEmptyFirstStep: '第一步：把 Word (.docx)、Markdown 或纯文本笔记拖到这里，再拖拽到右侧对应的书摘上。',
+    extEmptyFiltered: '当前筛选下没有笔记卡片。',
+    cardTagPrefix: (prefix) => `标签:${prefix}`,
+    cardSaveBtn: '💾 保存',
+    cardEmptyNotice: '笔记内容不能为空。',
+    cardCancelBtn: '取消',
+    cardAssignPlaceholder: '拖拽或选择目标高亮…',
+    cardEditTooltip: '编辑此条笔记',
+    cardModeCollapse: '📁 折叠',
+    cardModeInline: '✨ 内联',
+    layoutCard: '独立卡片',
+    layoutOutline: '章节大纲',
+    canvasTitleLoaded: (basename, count, layout) => `📖 ${basename}（${count} 条高亮 · ${layout}）`,
+    canvasTitleEmpty: '📖 书笔记高亮画布',
+    existingNotesBtn: (count) => `👁️ 已有笔记 (${count})`,
+    existingNotesCollapseTip: '点击收起全部已有笔记（仅看高亮）',
+    existingNotesExpandTip: '点击展开所有高亮下已写入的笔记',
+    openNoteBtn: '打开笔记 ↗',
+    clearCanvasTooltip: '仅清空当前工作台视图，不会修改或删除原书笔记文件',
+    canvasEmptyBookTitle: (basename) => `「${basename}」里还没有可对齐的书摘高亮`,
+    canvasEmptyNoBookTitle: '拖入阅读器导出文件，或搜索一本已有书笔记',
+    canvasEmptyBookDesc: '你可以直接把 Kindle / 微信读书 / KOReader / Kobo / Boox / 静读天下导出文件拖到这里导入新书，或切换另一份已导入的书笔记。',
+    canvasEmptyNoBookDesc: '支持拖入 Kindle (.html / My Clippings.txt)、微信读书 (.txt)、KOReader (.json)、Kobo、Readest (.md)、Thorium (.annotation)、Boox (.txt) 或静读天下 (.mrexpt)，也可直接粘贴书摘。',
+    canvasCtaImport: '📥 导入或粘贴书摘',
+    canvasCtaSearch: '🔍 搜索已有书笔记',
+    virtualIndexLabel: (idx) => `#${idx} (仅屏幕显示)`,
+    hlExistingPill: (count, expanded) => `📝 已有 ${count} 条笔记 ${expanded ? '▴' : '▾'}`,
+    hlExistingHeader: '💾 已写入笔记（仍可继续拖入追加）',
+    previewCollapsible: '📁 折叠块预览',
+    previewInlineIndent: '✨ 内联（智能缩进预览）',
+    previewInline: '✨ 内联并列预览',
+    switchToInlineBtn: '改内联',
+    switchToCollapseBtn: '改折叠',
+    detachBtn: '解绑',
+    customTitlePlaceholder: (defaultTitle) => `${defaultTitle}（点击可自定义小总结标题）`,
+    noticeInvalidReaderFile: '请选择有效的阅读器导出文件（Kindle / 微信读书 / KOReader / Kobo / Apple Books / Boox / 静读天下）。',
+    noticeImportFailed: (msg) => `⚠️ 导入书高亮失败：${msg}`,
+    noticeOcrParsed: (count, matched) => `✨ OCR 已解析 ${count} 条外部笔记${matched > 0 ? `（自动匹配 ${matched} 条）` : ''}`,
+    noticeUnsupportedExtFile: (name) => `⚠️ 暂不支持的外部笔记格式：${name}（支持 .docx / .md / .txt 及图片）`,
+    noticeParseFailed: (name, msg) => `⚠️ 解析失败 ${name}: ${msg}`,
+    noticeExtParsed: (count, matched) => `✨ 已解析 ${count} 条外部笔记${matched > 0 ? `（自动匹配 ${matched} 条）` : ''}`,
+    noticePasteParsed: (count, matched) => `✨ 已解析 ${count} 条粘贴笔记${matched > 0 ? `（自动匹配 ${matched} 条）` : ''}`,
+    noticeSelectBookFirst: '请先在右侧导入书高亮或搜索选择一本已有书笔记。',
+    noticeAddExtNotesFirst: '请先在左侧拖入外部笔记或粘贴文本。',
+    noticeAutoMatchDone: (count) => `✨ 智能匹配完成：新匹配 ${count} 条外部笔记。`,
+    noticeSelectTargetBook: '请先导入或选择一本目标书笔记。',
+    noticeNoMatchedNotes: '还没有已匹配的外部笔记。请点击「智能匹配」或把左侧卡片拖到右侧高亮上。',
+    noticeSkippedDuplicates: (count) => `✅ 这些外部笔记已写入过（跳过 ${count} 条重复）。`,
+    noticeNothingToWrite: '没有需要写入的新内容。',
+    noticeWriteSuccess: (inserted, upgraded, backupPath) => {
+        const upg = upgraded > 0 ? `，升级 ${upgraded} 条高亮标签` : '';
+        const bak = backupPath ? ` · 已备份至 ${backupPath}` : '';
+        return `🎉 已写入 ${inserted} 条外部笔记${upg}${bak}`;
+    }
+};
+const STUDIO_ES = {
+    ...STUDIO_EN,
+    ocrHeading: '📷 Configuración de OCR de imágenes y escritura a mano',
+    ocrEngineName: 'Motor OCR predeterminado',
+    ocrEngineLocalOpt: '🖥️ OCR local sin conexión (macOS Vision / Windows OCR / Linux Tesseract)',
+    ocrEngineOpenaiOpt: '🤖 API de visión compatible con OpenAI (GPT-4o / Ollama local)',
+    ocrPresetName: 'Ajustes rápidos de modelos de visión',
+    ocrEndpointName: 'Endpoint de API de visión (compatible con OpenAI)',
+    ocrApiKeyName: 'Clave API de visión',
+    ocrModelName: 'Nombre del modelo de visión',
+    ocrPromptName: 'Prompt de OCR personalizado (opcional)',
+    ocrGuideSummary: '📖 Guía de configuración de API de OCR de visión',
+    ocrModalTitle: '📷 OCR de escritura a mano / fotos / capturas',
+    ocrModalAddImg: '➕ Añadir imágenes',
+    ocrModalRerun: '🔄 Volver a reconocer',
+    ocrModalMergeLines: 'Unir líneas por numeración',
+    ocrModalClearText: '🗑️ Limpiar texto',
+    ocrModalCancel: 'Cancelar',
+    ocrModalParseBtn: '📝 Convertir en tarjetas de notas',
+    tabStudio: '✨ Studio',
+    tabBookshelf: '📚 Estantería',
+    selectBookBtn: '🔍 Buscar / Elegir nota de libro',
+    importHighlightsBtn: '📥 Importar subrayados',
+    strategySmart: 'Diseño inteligente',
+    strategyInline: 'Todo en línea',
+    strategyCollapsible: 'Todo plegable',
+    autoMatchBtn: '✨ Emparejar',
+    writeNotesBtn: (count) => `💾 Guardar notas (${count})`,
+    backupBeforeWrite: 'Respaldo previo',
+    backupsBtn: (count) => `🛡️ Respaldos (${count})`,
+    bookshelfSearchPlaceholder: '🔍 Buscar título…',
+    bookshelfViewGrid: '🗂️ Cuadrícula',
+    bookshelfViewKanban: '📋 Kanban',
+    bookshelfRefreshBtn: '🔄 Actualizar',
+    bookshelfScanning: '⏳ Escaneando tus notas de libros…',
+    statusReading: '📖 Leyendo',
+    statusReviewing: '✨ Revisando',
+    statusDone: '✅ Terminado',
+    customCoverTooltip: 'Portada personalizada',
+    extNotesTitle: (count) => `📝 Notas externas (${count})`,
+    ocrBtn: '📷 OCR Imagen',
+    clearBtn: 'Limpiar',
+    extDropzoneText: '📎 Arrastra notas externas (.docx / .md / .txt) o imágenes (Cmd+V)',
+    pasteSummary: '📋 O pega texto directamente (Apple Notes / Notas)',
+    pasteAddBtn: 'Analizar y añadir',
+    filterAll: (n) => `Todas (${n})`,
+    filterUnassigned: (n) => `Sin asignar (${n})`,
+    filterMatched: (n) => `Emparejadas (${n})`,
+    extEmptyFirstStep: 'Paso 1: Arrastra notas Word (.docx), Markdown o texto aquí y luego suéltalas sobre el subrayado correspondiente a la derecha.',
+    extEmptyFiltered: 'No hay tarjetas de notas en este filtro.',
+    cardSaveBtn: '💾 Guardar',
+    cardCancelBtn: 'Cancelar',
+    cardAssignPlaceholder: 'Arrastra o elige un subrayado…',
+    cardModeCollapse: '📁 Plegar',
+    cardModeInline: '✨ En línea',
+    layoutCard: 'Tarjetas',
+    layoutOutline: 'Esquema',
+    canvasTitleEmpty: '📖 Lienzo de subrayados',
+    existingNotesBtn: (count) => `👁️ Notas guardadas (${count})`,
+    openNoteBtn: 'Abrir nota ↗',
+    canvasEmptyNoBookTitle: 'Arrastra un archivo del lector o busca una nota de libro',
+    canvasCtaImport: '📥 Importar o pegar subrayados',
+    canvasCtaSearch: '🔍 Buscar notas existentes',
+    switchToInlineBtn: 'A línea',
+    switchToCollapseBtn: 'Plegar',
+    detachBtn: 'Desvincular',
+    importModalTitle: '📥 Importar subrayados (archivo o pegar)',
+    importModalCancel: 'Cancelar',
+    importModalSubmit: '📥 Analizar e importar a Studio',
+    backupModalTitle: '🛡️ Gestor de respaldos',
+    backupRestoreBtn: 'Restaurar',
+    backupViewBtn: 'Ver',
+    backupDeleteBtn: 'Eliminar',
+    coverModalCancel: 'Cancelar',
+    coverModalSave: '💾 Guardar portada'
+};
+const STUDIO_JA = {
+    ...STUDIO_EN,
+    ocrHeading: '📷 画像・手書き OCR 設定',
+    ocrEngineName: 'デフォルト OCR エンジン',
+    ocrEngineLocalOpt: '🖥️ ローカルオフライン OCR（macOS Vision / Windows OCR / Linux Tesseract）',
+    ocrEngineOpenaiOpt: '🤖 OpenAI 互換 Vision API（GPT-4o / ローカル Ollama）',
+    ocrPresetName: 'Vision モデル クイックプリセット',
+    ocrEndpointName: 'Vision API エンドポイント（OpenAI 互換）',
+    ocrApiKeyName: 'Vision API キー',
+    ocrModelName: 'Vision モデル名',
+    ocrPromptName: 'カスタム OCR プロンプト（任意）',
+    ocrGuideSummary: '📖 Vision OCR API 設定ガイド',
+    ocrModalTitle: '📷 手書き・写真・スクショ OCR 認識',
+    ocrModalAddImg: '➕ 画像を追加',
+    ocrModalRerun: '🔄 再認識',
+    ocrModalMergeLines: '番号で改行を結合',
+    ocrModalClearText: '🗑️ テキストをクリア',
+    ocrModalCancel: 'キャンセル',
+    ocrModalParseBtn: '📝 外部ノートカードに変換',
+    tabStudio: '✨ Studio',
+    tabBookshelf: '📚 本棚',
+    selectBookBtn: '🔍 読書ノートを検索 / 選択',
+    importHighlightsBtn: '📥 ハイライトを取り込む',
+    strategySmart: 'スマート配置',
+    strategyInline: 'すべてインライン',
+    strategyCollapsible: 'すべて折りたたみ',
+    autoMatchBtn: '✨ 自動マッチング',
+    writeNotesBtn: (count) => `💾 ノートに書き込む (${count})`,
+    backupBeforeWrite: '書込前バックアップ',
+    backupsBtn: (count) => `🛡️ バックアップ (${count})`,
+    bookshelfSearchPlaceholder: '🔍 書名を検索…',
+    bookshelfViewGrid: '🗂️ 本棚グリッド',
+    bookshelfViewKanban: '📋 カンバン表示',
+    bookshelfRefreshBtn: '🔄 更新',
+    bookshelfScanning: '⏳ 読書ノートをスキャン中…',
+    statusReading: '📖 読書中',
+    statusReviewing: '✨ 整理待ち',
+    statusDone: '✅ 完了',
+    customCoverTooltip: '表紙をカスタマイズ',
+    extNotesTitle: (count) => `📝 外部ノート (${count})`,
+    ocrBtn: '📷 画像 OCR',
+    clearBtn: 'クリア',
+    extDropzoneText: '📎 外部ノート（.docx / .md / .txt）や画像をドロップ（Cmd+V 対応）',
+    pasteSummary: '📋 またはメモ・テキストを直接貼り付け',
+    pasteAddBtn: '解析して追加',
+    filterAll: (n) => `すべて (${n})`,
+    filterUnassigned: (n) => `未割当 (${n})`,
+    filterMatched: (n) => `一致済 (${n})`,
+    extEmptyFirstStep: 'ステップ 1：Word (.docx)・Markdown・テキストのメモをここにドロップし、右側の該当ハイライトへドラッグしてください。',
+    extEmptyFiltered: '現在のフィルターに一致するカードがありません。',
+    cardSaveBtn: '💾 保存',
+    cardCancelBtn: 'キャンセル',
+    cardAssignPlaceholder: 'ドラッグまたはハイライトを選択…',
+    cardModeCollapse: '📁 折りたたみ',
+    cardModeInline: '✨ インライン',
+    layoutCard: 'カード形式',
+    layoutOutline: '章アウトライン',
+    canvasTitleEmpty: '📖 読書ハイライト キャンバス',
+    existingNotesBtn: (count) => `👁️ 既存ノート (${count})`,
+    openNoteBtn: 'ノートを開く ↗',
+    canvasEmptyNoBookTitle: 'リーダー出力ファイルをドロップ、または既存ノートを検索',
+    canvasCtaImport: '📥 ハイライトを取り込む / 貼り付け',
+    canvasCtaSearch: '🔍 既存の読書ノートを検索',
+    switchToInlineBtn: 'インラインへ',
+    switchToCollapseBtn: '折りたたみへ',
+    detachBtn: '解除',
+    importModalTitle: '📥 ハイライト取り込み（ファイル / 貼り付け）',
+    importModalCancel: 'キャンセル',
+    importModalSubmit: '📥 解析して Studio に取り込む',
+    backupModalTitle: '🛡️ バックアップ管理',
+    backupRestoreBtn: '復元',
+    backupViewBtn: '表示',
+    backupDeleteBtn: '削除',
+    coverModalCancel: 'キャンセル',
+    coverModalSave: '💾 表紙を保存'
+};
+const STUDIO_FR = {
+    ...STUDIO_EN,
+    ocrHeading: '📷 Paramètres OCR image & écriture manuscrite',
+    ocrEngineName: 'Moteur OCR par défaut',
+    ocrEngineLocalOpt: '🖥️ OCR local hors ligne (macOS Vision / Windows OCR / Linux Tesseract)',
+    ocrEngineOpenaiOpt: '🤖 API Vision compatible OpenAI (GPT-4o / Ollama local)',
+    ocrPresetName: 'Préréglages rapides de modèles Vision',
+    ocrEndpointName: 'Endpoint API Vision (compatible OpenAI)',
+    ocrApiKeyName: 'Clé API Vision',
+    ocrModelName: 'Nom du modèle Vision',
+    ocrPromptName: 'Prompt OCR personnalisé (optionnel)',
+    ocrGuideSummary: '📖 Guide de configuration API OCR Vision',
+    ocrModalTitle: '📷 OCR manuscrit / photo / capture',
+    ocrModalAddImg: '➕ Ajouter des images',
+    ocrModalRerun: '🔄 Relancer l’OCR',
+    ocrModalMergeLines: 'Fusionner les lignes par numérotation',
+    ocrModalClearText: '🗑️ Effacer le texte',
+    ocrModalCancel: 'Annuler',
+    ocrModalParseBtn: '📝 Convertir en cartes de notes',
+    tabStudio: '✨ Studio',
+    tabBookshelf: '📚 Bibliothèque',
+    selectBookBtn: '🔍 Chercher / Choisir un livre',
+    importHighlightsBtn: '📥 Importer des extraits',
+    strategySmart: 'Mise en page auto',
+    strategyInline: 'Tout en ligne',
+    strategyCollapsible: 'Tout repliable',
+    autoMatchBtn: '✨ Associer',
+    writeNotesBtn: (count) => `💾 Écrire les notes (${count})`,
+    backupBeforeWrite: 'Sauvegarde avant écriture',
+    backupsBtn: (count) => `🛡️ Sauvegardes (${count})`,
+    bookshelfSearchPlaceholder: '🔍 Rechercher un titre…',
+    bookshelfViewGrid: '🗂️ Grille',
+    bookshelfViewKanban: '📋 Kanban',
+    bookshelfRefreshBtn: '🔄 Actualiser',
+    bookshelfScanning: '⏳ Analyse de vos notes de lecture…',
+    statusReading: '📖 En cours',
+    statusReviewing: '✨ À trier',
+    statusDone: '✅ Terminé',
+    customCoverTooltip: 'Couverture personnalisée',
+    extNotesTitle: (count) => `📝 Notes externes (${count})`,
+    ocrBtn: '📷 OCR Image',
+    clearBtn: 'Effacer',
+    extDropzoneText: '📎 Déposez des notes externes (.docx / .md / .txt) ou des images (Cmd+V)',
+    pasteSummary: '📋 Ou collez directement du texte (Apple Notes / Mémo)',
+    pasteAddBtn: 'Analyser et ajouter',
+    filterAll: (n) => `Toutes (${n})`,
+    filterUnassigned: (n) => `Non assignées (${n})`,
+    filterMatched: (n) => `Associées (${n})`,
+    extEmptyFirstStep: 'Étape 1 : Déposez des notes Word (.docx), Markdown ou texte ici, puis glissez-les sur les extraits correspondants à droite.',
+    extEmptyFiltered: 'Aucune carte de note pour ce filtre.',
+    cardSaveBtn: '💾 Enregistrer',
+    cardCancelBtn: 'Annuler',
+    cardAssignPlaceholder: 'Glisser ou choisir un extrait…',
+    cardModeCollapse: '📁 Replier',
+    cardModeInline: '✨ En ligne',
+    layoutCard: 'Cartes',
+    layoutOutline: 'Plan par chapitre',
+    canvasTitleEmpty: '📖 Canevas des extraits',
+    existingNotesBtn: (count) => `👁️ Notes existantes (${count})`,
+    openNoteBtn: 'Ouvrir la note ↗',
+    canvasEmptyNoBookTitle: 'Déposez un export liseuse ou cherchez une note existante',
+    canvasCtaImport: '📥 Importer ou coller des extraits',
+    canvasCtaSearch: '🔍 Chercher une note existante',
+    switchToInlineBtn: 'En ligne',
+    switchToCollapseBtn: 'Replier',
+    detachBtn: 'Détacher',
+    importModalTitle: '📥 Importer des extraits (fichier ou coller)',
+    importModalCancel: 'Annuler',
+    importModalSubmit: '📥 Analyser et importer dans Studio',
+    backupModalTitle: '🛡️ Gestionnaire de sauvegardes',
+    backupRestoreBtn: 'Restaurer',
+    backupViewBtn: 'Voir',
+    backupDeleteBtn: 'Supprimer',
+    coverModalCancel: 'Annuler',
+    coverModalSave: '💾 Enregistrer la couverture'
+};
+const STUDIO_DE = {
+    ...STUDIO_EN,
+    ocrHeading: '📷 Bild- & Handschrift-OCR-Einstellungen',
+    ocrEngineName: 'Standard-OCR-Engine',
+    ocrEngineLocalOpt: '🖥️ Lokales Offline-OCR (macOS Vision / Windows OCR / Linux Tesseract)',
+    ocrEngineOpenaiOpt: '🤖 OpenAI-kompatible Vision-API (GPT-4o / Lokales Ollama)',
+    ocrPresetName: 'Schnell-Presets für Vision-Modelle',
+    ocrEndpointName: 'Vision-API-Endpunkt (OpenAI-kompatibel)',
+    ocrApiKeyName: 'Vision-API-Schlüssel',
+    ocrModelName: 'Vision-Modellname',
+    ocrPromptName: 'Eigener OCR-Prompt (optional)',
+    ocrGuideSummary: '📖 Einrichtungsanleitung für Vision-OCR-APIs',
+    ocrModalTitle: '📷 Handschrift- / Foto- / Screenshot-OCR',
+    ocrModalAddImg: '➕ Bilder hinzufügen',
+    ocrModalRerun: '🔄 Erneut erkennen',
+    ocrModalMergeLines: 'Zeilen nach Nummerierung zusammenführen',
+    ocrModalClearText: '🗑️ Text leeren',
+    ocrModalCancel: 'Abbrechen',
+    ocrModalParseBtn: '📝 In externe Notizkarten umwandeln',
+    tabStudio: '✨ Studio',
+    tabBookshelf: '📚 Bücherregal',
+    selectBookBtn: '🔍 Buchnotiz suchen / wählen',
+    importHighlightsBtn: '📥 Markierungen importieren',
+    strategySmart: 'Smart-Layout',
+    strategyInline: 'Alle Inline',
+    strategyCollapsible: 'Alle einklappbar',
+    autoMatchBtn: '✨ Auto-Zuordnung',
+    writeNotesBtn: (count) => `💾 Notizen schreiben (${count})`,
+    backupBeforeWrite: 'Backup vor Schreiben',
+    backupsBtn: (count) => `🛡️ Backups (${count})`,
+    bookshelfSearchPlaceholder: '🔍 Buchtitel suchen…',
+    bookshelfViewGrid: '🗂️ Regalraster',
+    bookshelfViewKanban: '📋 Kanban-Ansicht',
+    bookshelfRefreshBtn: '🔄 Aktualisieren',
+    bookshelfScanning: '⏳ Buchnotizen werden gescannt…',
+    statusReading: '📖 Am Lesen',
+    statusReviewing: '✨ Zu prüfen',
+    statusDone: '✅ Fertig',
+    customCoverTooltip: 'Eigenes Cover',
+    extNotesTitle: (count) => `📝 Externe Notizen (${count})`,
+    ocrBtn: '📷 Bild-OCR',
+    clearBtn: 'Leeren',
+    extDropzoneText: '📎 Externe Notizen (.docx / .md / .txt) oder Bilder hier ablegen (Cmd+V)',
+    pasteSummary: '📋 Oder Text direkt einfügen (Apple Notes / Notizen)',
+    pasteAddBtn: 'Parsen & hinzufügen',
+    filterAll: (n) => `Alle (${n})`,
+    filterUnassigned: (n) => `Offen (${n})`,
+    filterMatched: (n) => `Zugeordnet (${n})`,
+    extEmptyFirstStep: 'Schritt 1: Word (.docx), Markdown oder Textnotizen hier ablegen und rechts auf die passenden Markierungen ziehen.',
+    extEmptyFiltered: 'Keine Notizkarten für diesen Filter.',
+    cardSaveBtn: '💾 Speichern',
+    cardCancelBtn: 'Abbrechen',
+    cardAssignPlaceholder: 'Ziehen oder Markierung wählen…',
+    cardModeCollapse: '📁 Einklappen',
+    cardModeInline: '✨ Inline',
+    layoutCard: 'Karten',
+    layoutOutline: 'Kapitelgliederung',
+    canvasTitleEmpty: '📖 Markierungs-Arbeitsfläche',
+    existingNotesBtn: (count) => `👁️ Vorhandene Notizen (${count})`,
+    openNoteBtn: 'Notiz öffnen ↗',
+    canvasEmptyNoBookTitle: 'Reader-Exportdatei ablegen oder Buchnotiz suchen',
+    canvasCtaImport: '📥 Markierungen importieren / einfügen',
+    canvasCtaSearch: '🔍 Bestehende Buchnotiz suchen',
+    switchToInlineBtn: 'Inline',
+    switchToCollapseBtn: 'Einklappen',
+    detachBtn: 'Trennen',
+    importModalTitle: '📥 Markierungen importieren (Datei / Einfügen)',
+    importModalCancel: 'Abbrechen',
+    importModalSubmit: '📥 Parsen & in Studio importieren',
+    backupModalTitle: '🛡️ Backup-Verwaltung',
+    backupRestoreBtn: 'Wiederherstellen',
+    backupViewBtn: 'Ansehen',
+    backupDeleteBtn: 'Löschen',
+    coverModalCancel: 'Abbrechen',
+    coverModalSave: '💾 Cover speichern'
+};
+const I18N_STUDIO = {
+    en: STUDIO_EN,
+    zh: STUDIO_ZH,
+    es: STUDIO_ES,
+    ja: STUDIO_JA,
+    fr: STUDIO_FR,
+    de: STUDIO_DE
+};
 class TransformationModal extends obsidian_1.Modal {
     constructor(app, strings, callback) {
         super(app);
@@ -2589,6 +3314,7 @@ class KindleTransformationSettingTab extends obsidian_1.PluginSettingTab {
         const { containerEl } = this;
         containerEl.empty();
         const t = this.plugin.getStrings();
+        const s = this.plugin.getStudioStrings();
         let previewCodeEl = null;
         const updatePreview = () => {
             if (!previewCodeEl)
@@ -2625,6 +3351,7 @@ class KindleTransformationSettingTab extends obsidian_1.PluginSettingTab {
             this.plugin.settings.language = val;
             await this.plugin.saveSettings();
             this.display();
+            this.plugin.refreshOpenWorkbenches();
         }));
         // Built-in collapsible Quick Guidebook
         const guideEl = containerEl.createEl('details', { cls: 'kt-guidebook' });
@@ -2916,49 +3643,49 @@ class KindleTransformationSettingTab extends obsidian_1.PluginSettingTab {
         previewCodeEl = previewBox.createEl('pre', { cls: 'kt-preview-code' });
         updatePreview();
         // Image & Handwriting OCR Settings
-        new obsidian_1.Setting(containerEl).setName('📷 图片 / 手写 OCR 设置').setHeading();
+        new obsidian_1.Setting(containerEl).setName(s.ocrHeading).setHeading();
         new obsidian_1.Setting(containerEl)
-            .setName('默认 OCR 识别引擎')
-            .setDesc('本机离线引擎自动适配 macOS (Apple Vision) / Windows (WinRT OCR) / Linux (Tesseract)；遇到极度潦草的中文连笔手写体时，强烈建议切换为视觉大模型 API 或本地 Ollama (qwen2.5vl)。')
+            .setName(s.ocrEngineName)
+            .setDesc(s.ocrEngineDesc)
             .addDropdown((dd) => dd
-            .addOption('macos-vision', '🖥️ 本机离线 OCR（macOS Vision / Windows OCR / Linux Tesseract）')
-            .addOption('openai-compatible', '🤖 OpenAI 兼容视觉 API（GPT-4o / 硅基流动 / 智谱 / 本地 Ollama）')
-            .addOption('gemini', '✨ Google Gemini Vision API')
+            .addOption('macos-vision', s.ocrEngineLocalOpt)
+            .addOption('openai-compatible', s.ocrEngineOpenaiOpt)
+            .addOption('gemini', s.ocrEngineGeminiOpt)
             .setValue(this.plugin.settings.ocrEngine)
             .onChange(async (val) => {
             this.plugin.settings.ocrEngine = val;
             await this.plugin.saveSettings();
         }));
         new obsidian_1.Setting(containerEl)
-            .setName('快捷填充视觉模型预设')
-            .setDesc('一键填入常用视觉大模型地址与模型名，适合潦草手写体高精度识别。')
-            .addButton((btn) => btn.setButtonText('本地 Ollama (离线)').onClick(async () => {
+            .setName(s.ocrPresetName)
+            .setDesc(s.ocrPresetDesc)
+            .addButton((btn) => btn.setButtonText(s.ocrPresetOllamaBtn).onClick(async () => {
             this.plugin.settings.ocrEngine = 'openai-compatible';
             this.plugin.settings.ocrApiEndpoint = 'http://localhost:11434/v1/chat/completions';
             this.plugin.settings.ocrModel = 'qwen2.5vl:7b';
             await this.plugin.saveSettings();
             this.display();
-            new obsidian_1.Notice('已填入本地 Ollama (qwen2.5vl:7b) 配置');
+            new obsidian_1.Notice(s.ocrPresetOllamaNotice);
         }))
-            .addButton((btn) => btn.setButtonText('智谱免费 GLM-4V-Flash').onClick(async () => {
+            .addButton((btn) => btn.setButtonText(s.ocrPresetZhipuBtn).onClick(async () => {
             this.plugin.settings.ocrEngine = 'openai-compatible';
             this.plugin.settings.ocrApiEndpoint = 'https://open.bigmodel.cn/api/paas/v4/chat/completions';
             this.plugin.settings.ocrModel = 'glm-4v-flash';
             await this.plugin.saveSettings();
             this.display();
-            new obsidian_1.Notice('已填入智谱 glm-4v-flash 配置，只需填 API Key 即可免费识别潦草手写');
+            new obsidian_1.Notice(s.ocrPresetZhipuNotice);
         }))
-            .addButton((btn) => btn.setButtonText('硅基流动 Qwen2.5-VL').onClick(async () => {
+            .addButton((btn) => btn.setButtonText(s.ocrPresetSiliconBtn).onClick(async () => {
             this.plugin.settings.ocrEngine = 'openai-compatible';
             this.plugin.settings.ocrApiEndpoint = 'https://api.siliconflow.cn/v1/chat/completions';
             this.plugin.settings.ocrModel = 'Qwen/Qwen2.5-VL-72B-Instruct';
             await this.plugin.saveSettings();
             this.display();
-            new obsidian_1.Notice('已填入硅基流动 Qwen2.5-VL-72B 配置');
+            new obsidian_1.Notice(s.ocrPresetSiliconNotice);
         }));
         new obsidian_1.Setting(containerEl)
-            .setName('视觉 API Endpoint（OpenAI 兼容模式）')
-            .setDesc('例如 https://api.openai.com/v1/chat/completions 或硅基流动 / OpenRouter / 本地 Ollama 地址。')
+            .setName(s.ocrEndpointName)
+            .setDesc(s.ocrEndpointDesc)
             .addText((text) => text
             .setPlaceholder('https://api.openai.com/v1/chat/completions')
             .setValue(this.plugin.settings.ocrApiEndpoint)
@@ -2967,8 +3694,8 @@ class KindleTransformationSettingTab extends obsidian_1.PluginSettingTab {
             await this.plugin.saveSettings();
         }));
         new obsidian_1.Setting(containerEl)
-            .setName('视觉 API Key')
-            .setDesc('仅保存在本地插件 data.json 中；使用 macOS 本地 Vision 或无鉴权本地 Ollama 时可留空。')
+            .setName(s.ocrApiKeyName)
+            .setDesc(s.ocrApiKeyDesc)
             .addText((text) => {
             text.inputEl.type = 'password';
             text
@@ -2980,8 +3707,8 @@ class KindleTransformationSettingTab extends obsidian_1.PluginSettingTab {
             });
         });
         new obsidian_1.Setting(containerEl)
-            .setName('视觉模型名称')
-            .setDesc('OpenAI 兼容模式示例：gpt-4o-mini、Qwen/Qwen2.5-VL-72B-Instruct；Gemini 模式示例：gemini-2.5-flash。')
+            .setName(s.ocrModelName)
+            .setDesc(s.ocrModelDesc)
             .addText((text) => text
             .setPlaceholder('gpt-4o-mini')
             .setValue(this.plugin.settings.ocrModel)
@@ -2990,11 +3717,11 @@ class KindleTransformationSettingTab extends obsidian_1.PluginSettingTab {
             await this.plugin.saveSettings();
         }));
         new obsidian_1.Setting(containerEl)
-            .setName('自定义 OCR 提示词（可选）')
-            .setDesc('留空则使用内置的读书笔记专用提示词（自动保留 #1 / Q1 / 1. 等序号锚点并按空行分段）。')
+            .setName(s.ocrPromptName)
+            .setDesc(s.ocrPromptDesc)
             .addTextArea((ta) => {
             ta.inputEl.rows = 3;
-            ta.setPlaceholder('留空使用默认读书笔记 OCR 提示词…')
+            ta.setPlaceholder(s.ocrPromptPlaceholder)
                 .setValue(this.plugin.settings.ocrCustomPrompt)
                 .onChange(async (val) => {
                 this.plugin.settings.ocrCustomPrompt = val;
@@ -3003,32 +3730,32 @@ class KindleTransformationSettingTab extends obsidian_1.PluginSettingTab {
         });
         // Interactive API Configuration Guidebook
         const guideDetails = containerEl.createEl('details', { cls: 'kt-api-guide' });
-        guideDetails.createEl('summary', { text: '📖 视觉 OCR API 配置指南（免费额度获取与官网直达）' });
+        guideDetails.createEl('summary', { text: s.ocrGuideSummary });
         const ocrGuideBody = guideDetails.createDiv({ cls: 'kt-api-guide-body' });
         ocrGuideBody.createEl('p', {
-            text: '日常印刷体与工整手写用默认「本机离线 OCR」即可；遇到极度潦草的中文连笔手写体，按下面任意一种方式 1 分钟配好视觉模型，准确率立升：'
+            text: s.ocrGuideIntro
         });
         const ocrGuideList = ocrGuideBody.createEl('ul');
         const providers = [
             {
-                name: '智谱 GLM-4V-Flash（免费，中文连笔手写很强）',
+                name: s.ocrGuideZhipuName,
                 url: 'https://open.bigmodel.cn/usercenter/apikeys',
-                step: '注册登录后创建 API Key → 回来点上方「智谱免费 GLM-4V-Flash」预设按钮 → 粘贴 Key 即可。'
+                step: s.ocrGuideZhipuStep
             },
             {
-                name: '硅基流动 Qwen2.5-VL-72B（新用户送额度，顶级中文手写识别）',
+                name: s.ocrGuideSiliconName,
                 url: 'https://cloud.siliconflow.cn/account/ak',
-                step: '创建 API Key → 点上方「硅基流动 Qwen2.5-VL」预设按钮 → 粘贴 Key 即可。'
+                step: s.ocrGuideSiliconStep
             },
             {
-                name: 'Google Gemini 2.5 Flash（有免费层，中英日多语言全能）',
+                name: s.ocrGuideGeminiName,
                 url: 'https://aistudio.google.com/apikey',
-                step: '点 Create API key → 将上方引擎选为「Google Gemini Vision API」→ 模型填 gemini-2.5-flash 并粘贴 Key。'
+                step: s.ocrGuideGeminiStep
             },
             {
-                name: '本地 Ollama（100% 离线免费，Mac / Windows / Linux 全平台通用）',
+                name: s.ocrGuideOllamaName,
                 url: 'https://ollama.com/download',
-                step: '安装 Ollama 后在终端运行 ollama run qwen2.5vl:7b → 点上方「本地 Ollama (离线)」预设，API Key 留空即可。'
+                step: s.ocrGuideOllamaStep
             }
         ];
         providers.forEach((p) => {
@@ -3729,6 +4456,7 @@ function extractMatchTokens(text) {
 function autoMatchExternalNotes(cards, highlights, plugin) {
     let matchedCount = 0;
     const { styleMap } = plugin.buildStyleMap();
+    const s = plugin.getStudioStrings();
     for (const card of cards) {
         if (card.matchedHighlightId && highlights.some((h) => h.id === card.matchedHighlightId)) {
             continue;
@@ -3748,7 +4476,7 @@ function autoMatchExternalNotes(cards, highlights, plugin) {
             }
             if (hit) {
                 card.matchedHighlightId = hit.id;
-                card.matchReason = `L1 精确锚点 (${card.anchorPrefix}${card.anchorPrefixNumber})`;
+                card.matchReason = s.matchExactAnchor(`${card.anchorPrefix}${card.anchorPrefixNumber}`);
                 matchedCount++;
                 continue;
             }
@@ -3759,7 +4487,7 @@ function autoMatchExternalNotes(cards, highlights, plugin) {
                 highlights.find((h) => h.virtualIndex === card.anchorNumber);
             if (hit) {
                 card.matchedHighlightId = hit.id;
-                card.matchReason = hit.explicitSeq ? `L1 精确序号 (#${card.anchorNumber})` : `L1 虚拟序号 (#${card.anchorNumber})`;
+                card.matchReason = hit.explicitSeq ? s.matchExactSeq(card.anchorNumber) : s.matchVirtualSeq(card.anchorNumber);
                 matchedCount++;
                 continue;
             }
@@ -3788,7 +4516,7 @@ function autoMatchExternalNotes(cards, highlights, plugin) {
             }
             if (bestHl && bestRatio >= 0.12) {
                 card.matchedHighlightId = bestHl.id;
-                card.matchReason = 'L2 关键词匹配';
+                card.matchReason = s.matchKeyword;
                 matchedCount++;
             }
         }
@@ -3857,11 +4585,11 @@ function analyzeNoteStructure(body) {
     return { hasHierarchy: false, leadLine: allLines[0], childLines: [], allLines };
 }
 exports.analyzeNoteStructure = analyzeNoteStructure;
-function resolveDefaultCollapsibleTitle(structure) {
+function resolveDefaultCollapsibleTitle(structure, fallback = 'Note') {
     if (structure.hasHierarchy) {
-        return structure.leadLine.replace(/[：:]\s*$/, '').trim() || '笔记';
+        return structure.leadLine.replace(/[：:]\s*$/, '').trim() || fallback;
     }
-    const first = structure.allLines[0] || '笔记';
+    const first = structure.allLines[0] || fallback;
     return first.length > 36 ? `${first.slice(0, 36)}…` : first;
 }
 function formatExternalNoteBlock(card, layout, collapse, plugin) {
@@ -3897,7 +4625,7 @@ function formatExternalNoteBlock(card, layout, collapse, plugin) {
     }
     // Collapsible mode: real Obsidian foldable nested callout in BOTH chapter-list and card-per-highlight!
     const customTitle = (card.customTitle || '').trim();
-    const rawTitle = customTitle || resolveDefaultCollapsibleTitle(structure);
+    const rawTitle = customTitle || resolveDefaultCollapsibleTitle(structure, plugin.getStudioStrings().defaultNoteTitle);
     const titleText = `${noteIcon} ${escapeRawHtmlTags(rawTitle)}`;
     const contentLines = !customTitle && structure.hasHierarchy ? structure.childLines : structure.allLines;
     const out = [];
@@ -3992,10 +4720,11 @@ function applyExternalNotesToMarkdown(content, highlights, cards, strategy, plug
 }
 exports.applyExternalNotesToMarkdown = applyExternalNotesToMarkdown;
 class BookNoteSuggestModal extends obsidian_1.FuzzySuggestModal {
-    constructor(app, onChoose) {
+    constructor(app, s, onChoose) {
         super(app);
+        this.s = s;
         this.onChoose = onChoose;
-        this.setPlaceholder('输入书名或路径搜索已有书笔记（优先显示已导入的高亮笔记）…');
+        this.setPlaceholder(s.bookSuggestPlaceholder);
         const allMd = collectMarkdownFilesInFolder(app.vault.getRoot(), true);
         this.files = allMd.sort((a, b) => {
             var _a, _b;
@@ -4017,7 +4746,7 @@ class BookNoteSuggestModal extends obsidian_1.FuzzySuggestModal {
         const hlCount = fm && typeof fm.highlights === 'number' ? fm.highlights : null;
         const folderPrefix = file.parent && file.parent.path !== '/' ? ` · ${file.parent.path}` : '';
         if (hlCount !== null) {
-            return `📖 ${file.basename} (${hlCount} 条高亮)${folderPrefix}`;
+            return this.s.bookSuggestItem(file.basename, hlCount, folderPrefix);
         }
         return `📄 ${file.basename}${folderPrefix}`;
     }
@@ -4026,24 +4755,26 @@ class BookNoteSuggestModal extends obsidian_1.FuzzySuggestModal {
     }
 }
 class BookImportModal extends obsidian_1.Modal {
-    constructor(app, onFiles, onPaste) {
+    constructor(app, s, onFiles, onPaste) {
         super(app);
+        this.s = s;
         this.onFiles = onFiles;
         this.onPaste = onPaste;
     }
     onOpen() {
         const { contentEl } = this;
+        const s = this.s;
         contentEl.empty();
         const wrap = contentEl.createDiv({ cls: 'kt-paste-book-modal' });
-        wrap.createEl('h3', { text: '📥 导入书摘（拖入文件或直接粘贴）' });
+        wrap.createEl('h3', { text: s.importModalTitle });
         wrap.createEl('p', {
             cls: 'kt-modal-subtitle',
-            text: '支持 Kindle / 微信读书 / Apple Books / KOReader / Kobo / 华为阅读 / Boox / 静读天下；也可直接把文件拖到右侧画布。'
+            text: s.importModalDesc
         });
         const dropBox = wrap.createDiv({ cls: 'kt-upload-box' });
         dropBox.createDiv({
             cls: 'kt-upload-text',
-            text: '📎 拖入书摘文件（.html / .txt / .json / .md / .annotation / .mrexpt），或点击选择'
+            text: s.importModalDropText
         });
         const fileInput = dropBox.createEl('input', {
             type: 'file',
@@ -4074,24 +4805,24 @@ class BookImportModal extends obsidian_1.Modal {
             }
         };
         const divider = wrap.createDiv({ cls: 'kt-import-divider' });
-        divider.createSpan({ text: '或直接粘贴书摘' });
+        divider.createSpan({ text: s.importModalDivider });
         const titleInput = wrap.createEl('input', {
             type: 'text',
             cls: 'kt-paste-book-title',
-            attr: { placeholder: '书名（可选，微信读书 / Apple Books Excerpt 通常会自动识别）' }
+            attr: { placeholder: s.importModalTitlePlaceholder }
         });
         const textarea = wrap.createEl('textarea', {
             cls: 'kt-paste-book-textarea',
-            attr: { placeholder: '在此粘贴书摘内容（支持微信读书 ◆/>>、Apple Books 侧栏全选复制或 Excerpt From、华为阅读等）…' }
+            attr: { placeholder: s.importModalContentPlaceholder }
         });
         const footer = wrap.createDiv({ cls: 'kt-backup-actions' });
-        const cancelBtn = footer.createEl('button', { text: '取消', cls: 'kt-wb-btn' });
+        const cancelBtn = footer.createEl('button', { text: s.importModalCancel, cls: 'kt-wb-btn' });
         cancelBtn.onclick = () => this.close();
-        const submitBtn = footer.createEl('button', { text: '📥 解析并导入 Studio', cls: 'kt-wb-btn kt-wb-btn-primary' });
+        const submitBtn = footer.createEl('button', { text: s.importModalSubmit, cls: 'kt-wb-btn kt-wb-btn-primary' });
         submitBtn.onclick = async () => {
             const raw = textarea.value.trim();
             if (!raw) {
-                new obsidian_1.Notice('请先粘贴书摘内容，或在上方选择文件。');
+                new obsidian_1.Notice(s.importModalEmptyNotice);
                 return;
             }
             this.close();
@@ -4114,15 +4845,16 @@ class BackupManagerModal extends obsidian_1.Modal {
     }
     render() {
         const { contentEl } = this;
+        const s = this.plugin.getStudioStrings();
         contentEl.empty();
         const wrap = contentEl.createDiv({ cls: 'kt-backup-modal' });
-        wrap.createEl('h3', { text: '🛡️ 备份管理（可随时恢复或批量清理）' });
+        wrap.createEl('h3', { text: s.backupModalTitle });
         const bookBackups = this.targetFile ? this.plugin.getBackupFiles(this.targetFile) : [];
         const allBackups = this.plugin.getBackupFiles();
         const actions = wrap.createDiv({ cls: 'kt-backup-actions' });
         if (this.targetFile) {
             const snapBtn = actions.createEl('button', {
-                text: `📸 立即为《${this.targetFile.basename}》创建快照`,
+                text: s.backupCreateSnapshotBtn(this.targetFile.basename),
                 cls: 'kt-wb-btn kt-wb-btn-primary'
             });
             snapBtn.onclick = async () => {
@@ -4130,42 +4862,42 @@ class BackupManagerModal extends obsidian_1.Modal {
                     return;
                 const p = await this.plugin.createManualBackup(this.targetFile);
                 if (p)
-                    new obsidian_1.Notice(`📸 已创建手动备份：${p}`);
+                    new obsidian_1.Notice(s.backupCreatedNotice(p));
                 await this.onChanged();
                 this.render();
             };
         }
         if (this.targetFile && bookBackups.length > 0) {
             const clearBookBtn = actions.createEl('button', {
-                text: `🧹 一键清空本书备份 (${bookBackups.length})`,
+                text: s.backupClearBookBtn(bookBackups.length),
                 cls: 'kt-wb-btn'
             });
             clearBookBtn.onclick = async () => {
                 for (const f of bookBackups) {
                     await this.app.fileManager.trashFile(f);
                 }
-                new obsidian_1.Notice(`🧹 已将本书 ${bookBackups.length} 份备份移入系统回收站（可恢复）。`);
+                new obsidian_1.Notice(s.backupClearedBookNotice(bookBackups.length));
                 await this.onChanged();
                 this.render();
             };
         }
         if (allBackups.length > 0) {
             const clearAllBtn = actions.createEl('button', {
-                text: `🗑️ 一键清空全部备份 (${allBackups.length})`,
+                text: s.backupClearAllBtn(allBackups.length),
                 cls: 'kt-wb-btn kt-wb-btn-danger'
             });
             clearAllBtn.onclick = async () => {
                 for (const f of allBackups) {
                     await this.app.fileManager.trashFile(f);
                 }
-                new obsidian_1.Notice(`🗑️ 已将全部 ${allBackups.length} 份备份移入系统回收站（可恢复）。`);
+                new obsidian_1.Notice(s.backupClearedAllNotice(allBackups.length));
                 await this.onChanged();
                 this.render();
             };
         }
         const listEl = wrap.createDiv({ cls: 'kt-backup-list' });
         if (allBackups.length === 0) {
-            listEl.createDiv({ cls: 'kt-wb-empty', text: '当前没有任何备份快照。勾选「写前备份」或点击上方按钮即可随时创建。' });
+            listEl.createDiv({ cls: 'kt-wb-empty', text: s.backupEmpty });
             return;
         }
         const ordered = this.targetFile
@@ -4177,33 +4909,33 @@ class BackupManagerModal extends obsidian_1.Modal {
             const info = row.createDiv({ cls: 'kt-backup-info' });
             const titleLine = info.createDiv({ cls: 'kt-backup-name' });
             if (isCurrentBook) {
-                titleLine.createSpan({ text: '当前书', cls: 'kt-wb-badge kt-wb-badge-anchor' });
+                titleLine.createSpan({ text: s.backupCurrentBookBadge, cls: 'kt-wb-badge kt-wb-badge-anchor' });
             }
             titleLine.createSpan({ text: file.basename });
             const mtimeStr = new Date(file.stat.mtime).toLocaleString();
             info.createDiv({ cls: 'kt-backup-meta', text: `${mtimeStr} · ${(file.stat.size / 1024).toFixed(1)} KB` });
             const rowBtns = row.createDiv({ cls: 'kt-wb-toolbar-group' });
             if (isCurrentBook && this.targetFile) {
-                const restoreBtn = rowBtns.createEl('button', { text: '恢复', cls: 'kt-wb-mini-btn' });
+                const restoreBtn = rowBtns.createEl('button', { text: s.backupRestoreBtn, cls: 'kt-wb-mini-btn' });
                 restoreBtn.onclick = async () => {
                     if (!this.targetFile)
                         return;
                     const snapContent = await this.app.vault.read(file);
                     await this.app.vault.modify(this.targetFile, snapContent);
-                    new obsidian_1.Notice(`♻️ 已恢复《${this.targetFile.basename}》至快照 ${file.basename}`);
+                    new obsidian_1.Notice(s.backupRestoredNotice(this.targetFile.basename, file.basename));
                     await this.onChanged();
                     this.close();
                 };
             }
-            const openBtn = rowBtns.createEl('button', { text: '查看', cls: 'kt-wb-mini-btn' });
+            const openBtn = rowBtns.createEl('button', { text: s.backupViewBtn, cls: 'kt-wb-mini-btn' });
             openBtn.onclick = async () => {
                 await this.app.workspace.getLeaf('tab').openFile(file);
                 this.close();
             };
-            const delBtn = rowBtns.createEl('button', { text: '删除', cls: 'kt-wb-mini-btn' });
+            const delBtn = rowBtns.createEl('button', { text: s.backupDeleteBtn, cls: 'kt-wb-mini-btn' });
             delBtn.onclick = async () => {
                 await this.app.fileManager.trashFile(file);
-                new obsidian_1.Notice(`已将备份移入回收站：${file.basename}`);
+                new obsidian_1.Notice(s.backupDeletedNotice(file.basename));
                 await this.onChanged();
                 this.render();
             };
@@ -4364,13 +5096,13 @@ function mergeOcrLinesByNumbering(rawText) {
     return blocks.join('\n\n');
 }
 exports.mergeOcrLinesByNumbering = mergeOcrLinesByNumbering;
-async function runLocalOsOcr(bytes, ext) {
+async function runLocalOsOcr(bytes, ext, s) {
     if (!obsidian_1.Platform.isDesktop) {
-        throw new Error('移动端不支持本机离线 OCR，请在设置或弹窗中切换为视觉大模型 API。');
+        throw new Error(s.ocrErrMobile);
     }
     const nodeRequire = window.require;
     if (!nodeRequire) {
-        throw new Error('当前环境无法调用系统本地进程，请切换为视觉大模型 API。');
+        throw new Error(s.ocrErrNoLocalProc);
     }
     const fs = nodeRequire('fs');
     const os = nodeRequire('os');
@@ -4420,7 +5152,7 @@ async function runLocalOsOcr(bytes, ext) {
                 return await execAsync('tesseract', [tmpImg, 'stdout']);
             }
             catch (_b) {
-                throw new Error('Linux 本地离线 OCR 需要安装 tesseract-ocr（如 sudo apt install tesseract-ocr tesseract-ocr-chi-sim），或直接使用本地 Ollama (qwen2.5vl) / 视觉大模型 API。');
+                throw new Error(s.ocrErrLinuxTesseract);
             }
         }
     }
@@ -4463,20 +5195,22 @@ async function runOpenAiCompatibleOcr(base64, mimeType, settings) {
             temperature: 0.1
         })
     });
+    const s = I18N_STUDIO[resolveLanguage(settings.language)];
     if (resp.status < 200 || resp.status >= 300) {
-        throw new Error(`视觉 API 返回 HTTP ${resp.status}: ${resp.text.slice(0, 200)}`);
+        throw new Error(s.ocrErrVisionHttp(resp.status, resp.text.slice(0, 200)));
     }
     const data = resp.json;
     const content = (_c = (_b = (_a = data === null || data === void 0 ? void 0 : data.choices) === null || _a === void 0 ? void 0 : _a[0]) === null || _b === void 0 ? void 0 : _b.message) === null || _c === void 0 ? void 0 : _c.content;
     if (!content)
-        throw new Error('视觉 API 未返回有效文本内容。');
+        throw new Error(s.ocrErrVisionEmpty);
     return stripCodeFences(content);
 }
 async function runGeminiVisionOcr(base64, mimeType, settings) {
     var _a, _b, _c;
+    const s = I18N_STUDIO[resolveLanguage(settings.language)];
     const apiKey = settings.ocrApiKey.trim();
     if (!apiKey) {
-        throw new Error('请先在插件设置中填写 Google Gemini API Key。');
+        throw new Error(s.ocrErrGeminiNoKey);
     }
     const model = settings.ocrModel.trim() || 'gemini-2.5-flash';
     const prompt = settings.ocrCustomPrompt.trim() || DEFAULT_OCR_PROMPT;
@@ -4497,13 +5231,13 @@ async function runGeminiVisionOcr(base64, mimeType, settings) {
         })
     });
     if (resp.status < 200 || resp.status >= 300) {
-        throw new Error(`Gemini API 返回 HTTP ${resp.status}: ${resp.text.slice(0, 200)}`);
+        throw new Error(s.ocrErrGeminiHttp(resp.status, resp.text.slice(0, 200)));
     }
     const data = resp.json;
     const parts = ((_c = (_b = (_a = data === null || data === void 0 ? void 0 : data.candidates) === null || _a === void 0 ? void 0 : _a[0]) === null || _b === void 0 ? void 0 : _b.content) === null || _c === void 0 ? void 0 : _c.parts) || [];
     const content = parts.map((p) => p.text || '').join('\n').trim();
     if (!content)
-        throw new Error('Gemini API 未返回有效识别文本。');
+        throw new Error(s.ocrErrGeminiEmpty);
     return stripCodeFences(content);
 }
 async function runImageOcr(file, settings, overrideEngine) {
@@ -4511,7 +5245,7 @@ async function runImageOcr(file, settings, overrideEngine) {
     const buf = await file.arrayBuffer();
     if (engine === 'macos-vision') {
         const ext = (file.name.split('.').pop() || 'png').toLowerCase();
-        return runLocalOsOcr(new Uint8Array(buf), ext);
+        return runLocalOsOcr(new Uint8Array(buf), ext, I18N_STUDIO[resolveLanguage(settings.language)]);
     }
     const base64 = arrayBufferToBase64(buf);
     const mimeType = detectImageMimeType(file.name, file.type);
@@ -4529,26 +5263,28 @@ const BOOK_COVER_THEMES = [
     { id: 'terracotta', label: '陶土棕', bg: 'linear-gradient(135deg, #b45309 0%, #7c2d12 100%)' }
 ];
 class BookCoverModal extends obsidian_1.Modal {
-    constructor(app, bookTitle, currentMeta, onSave) {
+    constructor(app, s, bookTitle, currentMeta, onSave) {
         super(app);
+        this.s = s;
         this.bookTitle = bookTitle;
         this.currentMeta = { ...currentMeta };
         this.onSave = onSave;
     }
     onOpen() {
         const { contentEl } = this;
+        const s = this.s;
         contentEl.empty();
         const wrap = contentEl.createDiv({ cls: 'kt-ocr-modal' });
-        wrap.createEl('h3', { text: `🎨 自定义封面 · ${this.bookTitle}` });
+        wrap.createEl('h3', { text: s.coverModalTitle(this.bookTitle) });
         wrap.createEl('p', {
             cls: 'kt-modal-subtitle',
-            text: '可粘贴网络图片链接（如豆瓣/Amazon 封面 URL）或直接选用内置配色主题。'
+            text: s.coverModalDesc
         });
         const urlInput = wrap.createEl('input', {
             type: 'text',
             cls: 'kt-paste-book-title',
             value: this.currentMeta.coverUrl || '',
-            attr: { placeholder: '封面图片 URL（留空则使用下方配色主题）' }
+            attr: { placeholder: s.coverModalUrlPlaceholder }
         });
         let selectedTheme = this.currentMeta.coverTheme || BOOK_COVER_THEMES[0].id;
         const swatchRow = wrap.createDiv({ cls: 'kt-cover-swatches' });
@@ -4557,7 +5293,7 @@ class BookCoverModal extends obsidian_1.Modal {
             BOOK_COVER_THEMES.forEach((theme) => {
                 const sw = swatchRow.createDiv({
                     cls: `kt-cover-swatch${selectedTheme === theme.id ? ' is-selected' : ''}`,
-                    attr: { title: theme.label }
+                    attr: { title: s.coverThemeLabels[theme.id] || theme.label }
                 });
                 sw.style.background = theme.bg;
                 sw.onclick = () => {
@@ -4568,9 +5304,9 @@ class BookCoverModal extends obsidian_1.Modal {
         };
         renderSwatches();
         const footer = wrap.createDiv({ cls: 'kt-backup-actions' });
-        const cancelBtn = footer.createEl('button', { text: '取消', cls: 'kt-wb-btn' });
+        const cancelBtn = footer.createEl('button', { text: s.coverModalCancel, cls: 'kt-wb-btn' });
         cancelBtn.onclick = () => this.close();
-        const saveBtn = footer.createEl('button', { text: '💾 保存封面', cls: 'kt-wb-btn kt-wb-btn-primary' });
+        const saveBtn = footer.createEl('button', { text: s.coverModalSave, cls: 'kt-wb-btn kt-wb-btn-primary' });
         saveBtn.onclick = async () => {
             this.close();
             await this.onSave({
@@ -4602,19 +5338,20 @@ class OcrReviewModal extends obsidian_1.Modal {
     }
     onOpen() {
         const { contentEl } = this;
+        const s = this.plugin.getStudioStrings();
         contentEl.empty();
         const wrap = contentEl.createDiv({ cls: 'kt-ocr-modal' });
-        wrap.createEl('h3', { text: '📷 手写 / 拍照 / 截图 OCR 识别' });
+        wrap.createEl('h3', { text: s.ocrModalTitle });
         wrap.createEl('p', {
             cls: 'kt-modal-subtitle',
-            text: '支持直接按 Cmd+V / Ctrl+V 粘贴截图或拖入多张照片；识别后可随时修改文字并解析为左侧外部笔记卡片。'
+            text: s.ocrModalDesc
         });
         const bar = wrap.createDiv({ cls: 'kt-ocr-bar' });
         const engineSelect = bar.createEl('select', { cls: 'dropdown kt-wb-select' });
         [
-            { val: 'macos-vision', label: '🖥️ 本机离线 OCR（macOS / Win / Linux）' },
-            { val: 'openai-compatible', label: '🤖 OpenAI 兼容视觉 API / Ollama' },
-            { val: 'gemini', label: '✨ Google Gemini Vision' }
+            { val: 'macos-vision', label: s.ocrModalEngineLocal },
+            { val: 'openai-compatible', label: s.ocrModalEngineOpenai },
+            { val: 'gemini', label: s.ocrEngineGeminiOpt }
         ].forEach((item) => {
             const opt = engineSelect.createEl('option', { value: item.val, text: item.label });
             if (this.selectedEngine === item.val)
@@ -4623,7 +5360,7 @@ class OcrReviewModal extends obsidian_1.Modal {
         engineSelect.onchange = () => {
             this.selectedEngine = engineSelect.value;
         };
-        const addImgBtn = bar.createEl('button', { text: '➕ 添加图片', cls: 'kt-wb-btn' });
+        const addImgBtn = bar.createEl('button', { text: s.ocrModalAddImg, cls: 'kt-wb-btn' });
         const hiddenInput = bar.createEl('input', {
             type: 'file',
             cls: 'kt-file-input',
@@ -4638,7 +5375,7 @@ class OcrReviewModal extends obsidian_1.Modal {
                 this.executeOcr();
             }
         };
-        const rerunBtn = bar.createEl('button', { text: '🔄 重新识别', cls: 'kt-wb-btn' });
+        const rerunBtn = bar.createEl('button', { text: s.ocrModalRerun, cls: 'kt-wb-btn' });
         rerunBtn.onclick = () => this.executeOcr();
         const mergeLabel = bar.createEl('label', { cls: 'kt-wb-check' });
         const mergeCheck = mergeLabel.createEl('input', { type: 'checkbox' });
@@ -4649,7 +5386,7 @@ class OcrReviewModal extends obsidian_1.Modal {
                 this.textareaEl.value = mergeOcrLinesByNumbering(this.textareaEl.value);
             }
         };
-        mergeLabel.createSpan({ text: '按序号合并换行' });
+        mergeLabel.createSpan({ text: s.ocrModalMergeLines });
         this.thumbsEl = wrap.createDiv({ cls: 'kt-ocr-thumbs' });
         this.thumbsEl.ondragover = (e) => {
             var _a;
@@ -4674,34 +5411,34 @@ class OcrReviewModal extends obsidian_1.Modal {
         this.statusEl = wrap.createDiv({ cls: 'kt-ocr-status' });
         this.textareaEl = wrap.createEl('textarea', {
             cls: 'kt-paste-book-textarea kt-ocr-textarea',
-            attr: { placeholder: '识别出的文字将显示在这里，你可以直接修改、补上 #1 / Q1 / ① 锚点或用空行分段…' }
+            attr: { placeholder: s.ocrModalTextareaPlaceholder }
         });
         const footer = wrap.createDiv({ cls: 'kt-backup-actions' });
-        const clearTextBtn = footer.createEl('button', { text: '🗑️ 清空文本', cls: 'kt-wb-btn' });
+        const clearTextBtn = footer.createEl('button', { text: s.ocrModalClearText, cls: 'kt-wb-btn' });
         clearTextBtn.onclick = () => {
             var _a;
             if (this.textareaEl)
                 this.textareaEl.value = '';
-            (_a = this.statusEl) === null || _a === void 0 ? void 0 : _a.setText('已清空识别文本。');
+            (_a = this.statusEl) === null || _a === void 0 ? void 0 : _a.setText(s.ocrModalClearedStatus);
         };
-        const cancelBtn = footer.createEl('button', { text: '取消', cls: 'kt-wb-btn' });
+        const cancelBtn = footer.createEl('button', { text: s.ocrModalCancel, cls: 'kt-wb-btn' });
         cancelBtn.onclick = () => this.close();
         const asCardsBtn = footer.createEl('button', {
-            text: '📝 解析为外部笔记卡片',
+            text: s.ocrModalParseBtn,
             cls: 'kt-wb-btn kt-wb-btn-primary'
         });
         asCardsBtn.onclick = () => {
             var _a;
             const text = ((_a = this.textareaEl) === null || _a === void 0 ? void 0 : _a.value.trim()) || '';
             if (!text) {
-                new obsidian_1.Notice('暂无可解析的识别文本。');
+                new obsidian_1.Notice(s.ocrModalNoTextNotice);
                 return;
             }
             const engineLabel = this.selectedEngine === 'macos-vision'
-                ? '图片 OCR (本机)'
+                ? s.ocrSourceLocal
                 : this.selectedEngine === 'gemini'
-                    ? '图片 OCR (Gemini)'
-                    : '图片 OCR (AI)';
+                    ? s.ocrSourceGemini
+                    : s.ocrSourceAi;
             this.close();
             this.onAddExternalCards(text, engineLabel);
         };
@@ -4731,7 +5468,7 @@ class OcrReviewModal extends obsidian_1.Modal {
             this.executeOcr();
         }
         else if (this.statusEl) {
-            this.statusEl.setText('📎 直接按 Cmd+V 粘贴截图、点「粘贴截图」或拖入照片即可自动识别。');
+            this.statusEl.setText(s.ocrStatusHint);
         }
     }
     renderThumbs() {
@@ -4742,7 +5479,7 @@ class OcrReviewModal extends obsidian_1.Modal {
         if (this.files.length === 0) {
             this.thumbsEl.createDiv({
                 cls: 'kt-ocr-thumbs-empty',
-                text: '把纸质书拍照、手写笔记照片或截图拖到这里，或直接按 Cmd+V 粘贴截图'
+                text: this.plugin.getStudioStrings().ocrDropHint
             });
             return;
         }
@@ -4761,10 +5498,11 @@ class OcrReviewModal extends obsidian_1.Modal {
     }
     async executeOcr() {
         var _a, _b, _c;
+        const s = this.plugin.getStudioStrings();
         if (this.isRunning)
             return;
         if (this.files.length === 0) {
-            new obsidian_1.Notice('请先添加或粘贴至少一张图片。');
+            new obsidian_1.Notice(s.ocrAddImgFirstNotice);
             return;
         }
         this.isRunning = true;
@@ -4772,7 +5510,7 @@ class OcrReviewModal extends obsidian_1.Modal {
         try {
             for (let i = 0; i < this.files.length; i++) {
                 const file = this.files[i];
-                (_a = this.statusEl) === null || _a === void 0 ? void 0 : _a.setText(`⏳ 正在识别第 ${i + 1} / ${this.files.length} 张：${file.name}…`);
+                (_a = this.statusEl) === null || _a === void 0 ? void 0 : _a.setText(s.ocrRunningStatus(i + 1, this.files.length, file.name));
                 const raw = await runImageOcr(file, this.plugin.settings, this.selectedEngine);
                 const processed = this.mergeByNumbering ? mergeOcrLinesByNumbering(raw) : raw;
                 if (processed)
@@ -4782,12 +5520,12 @@ class OcrReviewModal extends obsidian_1.Modal {
                 this.textareaEl.value = results.join('\n\n');
             }
             (_b = this.statusEl) === null || _b === void 0 ? void 0 : _b.setText(results.length > 0
-                ? `✅ 识别完成（共 ${this.files.length} 张图片）。如有连笔错字可直接修改，或切换为视觉大模型 API 重试。`
-                : '⚠️ 未在图片中识别到文字，建议切换为视觉大模型 API 重新识别。');
+                ? s.ocrDoneStatus(this.files.length)
+                : s.ocrEmptyResultStatus);
         }
         catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            (_c = this.statusEl) === null || _c === void 0 ? void 0 : _c.setText(`⚠️ 识别失败：${msg}`);
+            (_c = this.statusEl) === null || _c === void 0 ? void 0 : _c.setText(s.ocrFailedStatus(msg));
             console.error('[Kindle Transformation OCR]', err);
         }
         finally {
@@ -4889,13 +5627,13 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         }
     }
     openBookSearchModal() {
-        new BookNoteSuggestModal(this.app, async (chosen) => {
+        new BookNoteSuggestModal(this.app, this.plugin.getStudioStrings(), async (chosen) => {
             await this.loadTargetFile(chosen);
             this.render();
         }).open();
     }
     openBookImportModal() {
-        new BookImportModal(this.app, async (files) => {
+        new BookImportModal(this.app, this.plugin.getStudioStrings(), async (files) => {
             await this.ingestBookFiles(files);
         }, async (title, content) => {
             const fileName = `${title || 'Pasted Book Highlights'}.txt`;
@@ -4917,7 +5655,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
     async ingestBookFiles(fileList) {
         const accepted = Array.from(fileList).filter((f) => /\.(html?|txt|md|annotation|json|mrexpt)$/i.test(f.name));
         if (accepted.length === 0) {
-            new obsidian_1.Notice('请选择有效的阅读器导出文件（Kindle / 微信读书 / KOReader / Kobo / Apple Books / Boox / 静读天下）。');
+            new obsidian_1.Notice(this.plugin.getStudioStrings().noticeInvalidReaderFile);
             return;
         }
         try {
@@ -4933,7 +5671,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         }
         catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            new obsidian_1.Notice(`⚠️ 导入书高亮失败：${msg}`);
+            new obsidian_1.Notice(this.plugin.getStudioStrings().noticeImportFailed(msg));
             console.error('[Kindle Transformation Workbench]', err);
         }
     }
@@ -4942,7 +5680,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
             const parsed = parseExternalNotesToIR(text, sourceLabel, this.plugin);
             this.cards.push(...parsed);
             const matched = this.highlights.length > 0 ? autoMatchExternalNotes(this.cards, this.highlights, this.plugin) : 0;
-            new obsidian_1.Notice(`✨ OCR 已解析 ${parsed.length} 条外部笔记${matched > 0 ? `（自动匹配 ${matched} 条）` : ''}`);
+            new obsidian_1.Notice(this.plugin.getStudioStrings().noticeOcrParsed(parsed.length, matched));
             this.render();
         }, async (title, text) => {
             const target = await this.plugin.importReadingFiles([{ content: text, name: `${title}.txt` }], false);
@@ -4976,18 +5714,18 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                     addedTotal += parsed.length;
                 }
                 else {
-                    new obsidian_1.Notice(`⚠️ 暂不支持的外部笔记格式：${file.name}（支持 .docx / .md / .txt 及图片）`);
+                    new obsidian_1.Notice(this.plugin.getStudioStrings().noticeUnsupportedExtFile(file.name));
                 }
             }
             catch (err) {
                 const msg = err instanceof Error ? err.message : String(err);
-                new obsidian_1.Notice(`⚠️ 解析失败 ${file.name}: ${msg}`);
+                new obsidian_1.Notice(this.plugin.getStudioStrings().noticeParseFailed(file.name, msg));
                 console.error('[Kindle Transformation Workbench]', err);
             }
         }
         if (addedTotal > 0) {
             const matched = this.highlights.length > 0 ? autoMatchExternalNotes(this.cards, this.highlights, this.plugin) : 0;
-            new obsidian_1.Notice(`✨ 已解析 ${addedTotal} 条外部笔记${matched > 0 ? `（自动匹配 ${matched} 条）` : ''}`);
+            new obsidian_1.Notice(this.plugin.getStudioStrings().noticeExtParsed(addedTotal, matched));
             this.render();
         }
         if (imageFiles.length > 0) {
@@ -5021,18 +5759,19 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         this.shelfLoaded = true;
     }
     renderBookshelf(root) {
+        const s = this.plugin.getStudioStrings();
         const shelfRoot = root.createDiv({ cls: 'kt-shelf-root' });
         const bar = shelfRoot.createDiv({ cls: 'kt-shelf-bar' });
         const leftBar = bar.createDiv({ cls: 'kt-wb-toolbar-group' });
         const folderBadgeText = this.plugin.settings.defaultFolder
-            ? `📂 书架目录：${this.plugin.settings.defaultFolder}`
-            : '📂 书架目录：未指定（仅显示插件导入的书笔记，可在设置中指定文件夹）';
+            ? s.bookshelfFolderLabel(this.plugin.settings.defaultFolder)
+            : s.bookshelfFolderUnset;
         leftBar.createSpan({ text: folderBadgeText, cls: 'kt-wb-badge' });
         const searchInput = leftBar.createEl('input', {
             type: 'text',
             cls: 'kt-shelf-search',
             value: this.shelfQuery,
-            attr: { placeholder: '🔍 搜索书名…' }
+            attr: { placeholder: s.bookshelfSearchPlaceholder }
         });
         searchInput.oninput = () => {
             this.shelfQuery = searchInput.value;
@@ -5041,8 +5780,8 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         const rightBar = bar.createDiv({ cls: 'kt-wb-toolbar-group' });
         const layoutGroup = rightBar.createDiv({ cls: 'kt-wb-tab-group' });
         [
-            { id: 'grid', label: '🗂️ 书架网格' },
-            { id: 'kanban', label: '📋 看板视图' }
+            { id: 'grid', label: s.bookshelfViewGrid },
+            { id: 'kanban', label: s.bookshelfViewKanban }
         ].forEach((m) => {
             const btn = layoutGroup.createEl('button', {
                 text: m.label,
@@ -5053,13 +5792,13 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                 this.render();
             };
         });
-        const refreshBtn = rightBar.createEl('button', { text: '🔄 刷新书架', cls: 'kt-wb-btn' });
+        const refreshBtn = rightBar.createEl('button', { text: s.bookshelfRefreshBtn, cls: 'kt-wb-btn' });
         refreshBtn.onclick = async () => {
             await this.refreshBookshelf();
             this.render();
         };
         if (!this.shelfLoaded) {
-            shelfRoot.createDiv({ cls: 'kt-wb-empty', text: '⏳ 正在扫描你的书笔记…' });
+            shelfRoot.createDiv({ cls: 'kt-wb-empty', text: s.bookshelfScanning });
             void this.refreshBookshelf().then(() => this.render());
             return;
         }
@@ -5068,7 +5807,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         if (filtered.length === 0) {
             shelfRoot.createDiv({
                 cls: 'kt-wb-empty',
-                text: '还没有找到已导入的书笔记。点击顶部「📥 导入书摘」导入第一本书吧！'
+                text: s.bookshelfEmpty
             });
             return;
         }
@@ -5101,14 +5840,14 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
             };
             const body = card.createDiv({ cls: 'kt-book-card-body' });
             const stats = body.createDiv({ cls: 'kt-book-card-stats' });
-            stats.createSpan({ text: `✨ ${item.highlightCount} 条高亮` });
-            stats.createSpan({ text: `📝 ${item.extNoteCount} 条外部笔记` });
+            stats.createSpan({ text: s.bookshelfHighlightsCount(item.highlightCount) });
+            stats.createSpan({ text: s.bookshelfExtNotesCount(item.extNoteCount) });
             const actions = body.createDiv({ cls: 'kt-book-card-actions' });
             const statusSelect = actions.createEl('select', { cls: 'dropdown kt-wb-mini-select' });
             [
-                { val: 'reading', label: '📖 在读' },
-                { val: 'reviewing', label: '✨ 待整理' },
-                { val: 'done', label: '✅ 已完成' }
+                { val: 'reading', label: s.statusReading },
+                { val: 'reviewing', label: s.statusReviewing },
+                { val: 'done', label: s.statusDone }
             ].forEach((s) => {
                 const opt = statusSelect.createEl('option', { value: s.val, text: s.label });
                 if (status === s.val)
@@ -5122,9 +5861,9 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                 await this.plugin.saveSettings();
                 this.render();
             };
-            const coverBtn = actions.createEl('button', { text: '🎨', cls: 'kt-wb-mini-btn', attr: { title: '自定义封面' } });
+            const coverBtn = actions.createEl('button', { text: '🎨', cls: 'kt-wb-mini-btn', attr: { title: s.customCoverTooltip } });
             coverBtn.onclick = () => {
-                new BookCoverModal(this.app, item.file.basename, meta, async (newMeta) => {
+                new BookCoverModal(this.app, s, item.file.basename, meta, async (newMeta) => {
                     this.plugin.settings.bookShelfMeta[item.file.path] = newMeta;
                     await this.plugin.saveSettings();
                     this.render();
@@ -5138,9 +5877,9 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         else {
             const board = shelfRoot.createDiv({ cls: 'kt-shelf-kanban' });
             const cols = [
-                { status: 'reading', label: '📖 在读' },
-                { status: 'reviewing', label: '✨ 待整理' },
-                { status: 'done', label: '✅ 已完成' }
+                { status: 'reading', label: s.statusReading },
+                { status: 'reviewing', label: s.statusReviewing },
+                { status: 'done', label: s.statusDone }
             ];
             cols.forEach((col) => {
                 const colBooks = filtered.filter((b) => (getBookMeta(b.file.path).status || 'reading') === col.status);
@@ -5154,6 +5893,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
     }
     render() {
         var _a;
+        const s = this.plugin.getStudioStrings();
         const container = this.contentEl;
         container.empty();
         const root = container.createDiv({ cls: 'kt-wb-root' });
@@ -5162,8 +5902,8 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         const leftGroup = toolbar.createDiv({ cls: 'kt-wb-toolbar-group' });
         const modeTabs = leftGroup.createDiv({ cls: 'kt-wb-tab-group' });
         [
-            { id: 'workbench', label: '✨ Studio' },
-            { id: 'bookshelf', label: '📚 书架' }
+            { id: 'workbench', label: s.tabStudio },
+            { id: 'bookshelf', label: s.tabBookshelf }
         ].forEach((tab) => {
             const btn = modeTabs.createEl('button', {
                 text: tab.label,
@@ -5179,13 +5919,13 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         });
         if (this.activeTab === 'workbench') {
             const bookPickerBtn = leftGroup.createEl('button', {
-                text: this.targetFile ? `📖 ${this.targetFile.basename} ▾` : '🔍 搜索 / 选择书笔记',
+                text: this.targetFile ? `📖 ${this.targetFile.basename} ▾` : s.selectBookBtn,
                 cls: 'kt-wb-btn kt-wb-book-btn'
             });
             bookPickerBtn.onclick = () => this.openBookSearchModal();
         }
         const importBookBtn = leftGroup.createEl('button', {
-            text: '📥 导入书摘',
+            text: s.importHighlightsBtn,
             cls: 'kt-wb-btn'
         });
         importBookBtn.onclick = () => this.openBookImportModal();
@@ -5196,9 +5936,9 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         const rightGroup = toolbar.createDiv({ cls: 'kt-wb-toolbar-group' });
         const strategySelect = rightGroup.createEl('select', { cls: 'dropdown kt-wb-select' });
         [
-            { val: 'smart-auto', label: '智能排版' },
-            { val: 'always-inline', label: '全部内联' },
-            { val: 'always-collapsible', label: '全部折叠' }
+            { val: 'smart-auto', label: s.strategySmart },
+            { val: 'always-inline', label: s.strategyInline },
+            { val: 'always-collapsible', label: s.strategyCollapsible }
         ].forEach((item) => {
             const opt = strategySelect.createEl('option', { value: item.val, text: item.label });
             if (this.strategy === item.val)
@@ -5211,32 +5951,32 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
             });
             this.render();
         };
-        const autoMatchBtn = rightGroup.createEl('button', { text: '✨ 智能匹配', cls: 'kt-wb-btn' });
+        const autoMatchBtn = rightGroup.createEl('button', { text: s.autoMatchBtn, cls: 'kt-wb-btn' });
         autoMatchBtn.onclick = () => {
             if (this.highlights.length === 0) {
-                new obsidian_1.Notice('请先在右侧导入书高亮或搜索选择一本已有书笔记。');
+                new obsidian_1.Notice(s.noticeSelectBookFirst);
                 return;
             }
             if (this.cards.length === 0) {
-                new obsidian_1.Notice('请先在左侧拖入外部笔记或粘贴文本。');
+                new obsidian_1.Notice(s.noticeAddExtNotesFirst);
                 return;
             }
             const n = autoMatchExternalNotes(this.cards, this.highlights, this.plugin);
-            new obsidian_1.Notice(`✨ 智能匹配完成：新匹配 ${n} 条外部笔记。`);
+            new obsidian_1.Notice(s.noticeAutoMatchDone(n));
             this.render();
         };
         const matchedTotal = this.cards.filter((c) => Boolean(c.matchedHighlightId)).length;
         const commitBtn = rightGroup.createEl('button', {
-            text: `💾 写入笔记 (${matchedTotal})`,
+            text: s.writeNotesBtn(matchedTotal),
             cls: 'kt-wb-btn kt-wb-btn-primary'
         });
         commitBtn.onclick = async () => {
             if (!this.targetFile) {
-                new obsidian_1.Notice('请先导入或选择一本目标书笔记。');
+                new obsidian_1.Notice(s.noticeSelectTargetBook);
                 return;
             }
             if (matchedTotal === 0) {
-                new obsidian_1.Notice('还没有已匹配的外部笔记。请点击「智能匹配」或把左侧卡片拖到右侧高亮上。');
+                new obsidian_1.Notice(s.noticeNoMatchedNotes);
                 return;
             }
             const originalContent = await this.app.vault.read(this.targetFile);
@@ -5244,17 +5984,15 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
             const result = applyExternalNotesToMarkdown(originalContent, freshHighlights, this.cards, this.strategy, this.plugin);
             if (result.insertedCount === 0 && result.upgradedCount === 0) {
                 new obsidian_1.Notice(result.skippedDuplicates > 0
-                    ? `✅ 这些外部笔记已写入过（跳过 ${result.skippedDuplicates} 条重复）。`
-                    : '没有需要写入的新内容。');
+                    ? s.noticeSkippedDuplicates(result.skippedDuplicates)
+                    : s.noticeNothingToWrite);
                 return;
             }
             const backupPath = this.backupBeforeWrite
                 ? await this.plugin.createBackupCopy(this.targetFile, originalContent, true)
                 : null;
             await this.app.vault.modify(this.targetFile, result.updatedContent);
-            const upgradeText = result.upgradedCount > 0 ? `，升级 ${result.upgradedCount} 条高亮标签` : '';
-            const backupText = backupPath ? ` · 已备份至 ${backupPath}` : '';
-            new obsidian_1.Notice(`🎉 已写入 ${result.insertedCount} 条外部笔记${upgradeText}${backupText}`);
+            new obsidian_1.Notice(s.noticeWriteSuccess(result.insertedCount, result.upgradedCount, backupPath));
             await this.loadTargetFile(this.targetFile);
             this.cards = this.cards.filter((c) => !c.matchedHighlightId);
             this.render();
@@ -5265,12 +6003,12 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         backupCheckbox.onchange = () => {
             this.backupBeforeWrite = backupCheckbox.checked;
         };
-        backupToggleLabel.createSpan({ text: '写前备份' });
+        backupToggleLabel.createSpan({ text: s.backupBeforeWrite });
         const backupCount = this.targetFile
             ? this.plugin.getBackupFiles(this.targetFile).length
             : this.plugin.getBackupFiles().length;
         const backupMgrBtn = rightGroup.createEl('button', {
-            text: `🛡️ 备份 (${backupCount})`,
+            text: s.backupsBtn(backupCount),
             cls: 'kt-wb-btn'
         });
         backupMgrBtn.onclick = () => this.openBackupManager();
@@ -5301,12 +6039,12 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
             }
         };
         const leftHeader = leftPane.createDiv({ cls: 'kt-wb-pane-header' });
-        leftHeader.createSpan({ text: `📝 外部笔记 (${this.cards.length})` });
+        leftHeader.createSpan({ text: s.extNotesTitle(this.cards.length) });
         const leftHeaderActions = leftHeader.createDiv({ cls: 'kt-wb-header-actions' });
-        const ocrBtn = leftHeaderActions.createEl('button', { text: '📷 图片 OCR', cls: 'kt-wb-mini-btn' });
+        const ocrBtn = leftHeaderActions.createEl('button', { text: s.ocrBtn, cls: 'kt-wb-mini-btn' });
         ocrBtn.onclick = () => this.openOcrModal([]);
         if (this.cards.length > 0) {
-            const clearBtn = leftHeaderActions.createEl('button', { text: '清空', cls: 'kt-wb-mini-btn' });
+            const clearBtn = leftHeaderActions.createEl('button', { text: s.clearBtn, cls: 'kt-wb-mini-btn' });
             clearBtn.onclick = () => {
                 this.cards = [];
                 this.render();
@@ -5314,7 +6052,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         }
         const intake = leftPane.createDiv({ cls: 'kt-wb-intake' });
         const dropzone = intake.createEl('label', { cls: 'kt-wb-dropzone' });
-        dropzone.setText('📎 拖入外部笔记（.docx / .md / .txt）或手写/截图图片（支持 Cmd+V）');
+        dropzone.setText(s.extDropzoneText);
         const fileInput = dropzone.createEl('input', {
             type: 'file',
             cls: 'kt-file-input',
@@ -5342,31 +6080,31 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
             }
         };
         const pasteDetails = intake.createEl('details', { cls: 'kt-wb-paste-details' });
-        pasteDetails.createEl('summary', { text: '📋 或直接粘贴 Apple Notes / 备忘录 / 微信文本' });
+        pasteDetails.createEl('summary', { text: s.pasteSummary });
         const pasteRow = pasteDetails.createDiv({ cls: 'kt-wb-paste-row' });
         const pasteInput = pasteRow.createEl('textarea', {
             cls: 'kt-wb-paste-input',
-            attr: { placeholder: '粘贴笔记文本（支持 #1、Q1、1. 等序号，空行分段）…' }
+            attr: { placeholder: s.pastePlaceholder }
         });
-        const pasteBtn = pasteRow.createEl('button', { text: '解析加入', cls: 'kt-wb-btn' });
+        const pasteBtn = pasteRow.createEl('button', { text: s.pasteAddBtn, cls: 'kt-wb-btn' });
         pasteBtn.onclick = () => {
             const raw = pasteInput.value.trim();
             if (!raw)
                 return;
-            const parsed = parseExternalNotesToIR(raw, '备忘录 / 粘贴', this.plugin);
+            const parsed = parseExternalNotesToIR(raw, s.pasteSourceLabel, this.plugin);
             this.cards.push(...parsed);
             pasteInput.value = '';
             const matched = this.highlights.length > 0 ? autoMatchExternalNotes(this.cards, this.highlights, this.plugin) : 0;
-            new obsidian_1.Notice(`✨ 已解析 ${parsed.length} 条粘贴笔记${matched > 0 ? `（自动匹配 ${matched} 条）` : ''}`);
+            new obsidian_1.Notice(s.noticePasteParsed(parsed.length, matched));
             this.render();
         };
         if (this.cards.length > 0) {
             const filters = leftPane.createDiv({ cls: 'kt-wb-filters' });
             const unassignedCount = this.cards.filter((c) => !c.matchedHighlightId).length;
             [
-                { key: 'all', label: `全部 (${this.cards.length})` },
-                { key: 'unassigned', label: `未分配 (${unassignedCount})` },
-                { key: 'matched', label: `已匹配 (${matchedTotal})` }
+                { key: 'all', label: s.filterAll(this.cards.length) },
+                { key: 'unassigned', label: s.filterUnassigned(unassignedCount) },
+                { key: 'matched', label: s.filterMatched(matchedTotal) }
             ].forEach((f) => {
                 const pill = filters.createEl('button', {
                     text: f.label,
@@ -5390,8 +6128,8 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
             leftScroll.createDiv({
                 cls: 'kt-wb-empty',
                 text: this.cards.length === 0
-                    ? '第一步：把 Word (.docx)、Markdown 或纯文本笔记拖到这里，再拖拽到右侧对应的书摘上。'
-                    : '当前筛选下没有笔记卡片。'
+                    ? s.extEmptyFirstStep
+                    : s.extEmptyFiltered
             });
         }
         else {
@@ -5424,7 +6162,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                     topRow.createSpan({ text: `#${card.anchorNumber}`, cls: 'kt-wb-badge kt-wb-badge-anchor' });
                 }
                 if (card.anchorPrefix && typeof card.anchorPrefixNumber !== 'number') {
-                    topRow.createSpan({ text: `标签:${card.anchorPrefix}`, cls: 'kt-wb-badge' });
+                    topRow.createSpan({ text: s.cardTagPrefix(card.anchorPrefix), cls: 'kt-wb-badge' });
                 }
                 if (card.matchedHighlightId) {
                     const hl = this.highlights.find((h) => h.id === card.matchedHighlightId);
@@ -5438,11 +6176,11 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                     const editTa = cardEl.createEl('textarea', { cls: 'kt-wb-card-edit-ta' });
                     editTa.value = card.body;
                     const editActions = cardEl.createDiv({ cls: 'kt-wb-toolbar-group' });
-                    const saveEditBtn = editActions.createEl('button', { text: '💾 保存', cls: 'kt-wb-mini-btn' });
+                    const saveEditBtn = editActions.createEl('button', { text: s.cardSaveBtn, cls: 'kt-wb-mini-btn' });
                     saveEditBtn.onclick = () => {
                         const nextBody = editTa.value.trim();
                         if (!nextBody) {
-                            new obsidian_1.Notice('笔记内容不能为空。');
+                            new obsidian_1.Notice(s.cardEmptyNotice);
                             return;
                         }
                         card.body = nextBody;
@@ -5451,7 +6189,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                         this.editingCardId = null;
                         this.render();
                     };
-                    const cancelEditBtn = editActions.createEl('button', { text: '取消', cls: 'kt-wb-mini-btn' });
+                    const cancelEditBtn = editActions.createEl('button', { text: s.cardCancelBtn, cls: 'kt-wb-mini-btn' });
                     cancelEditBtn.onclick = () => {
                         this.editingCardId = null;
                         this.render();
@@ -5462,7 +6200,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                 }
                 const actions = cardEl.createDiv({ cls: 'kt-wb-card-actions' });
                 const assignSelect = actions.createEl('select', { cls: 'dropdown kt-wb-mini-select' });
-                assignSelect.createEl('option', { value: '', text: '拖拽或选择目标高亮…' });
+                assignSelect.createEl('option', { value: '', text: s.cardAssignPlaceholder });
                 for (const hl of this.highlights) {
                     const cleanText = hl.previewText.replace(/\s+/g, ' ').trim();
                     const shortPreview = cleanText.slice(0, 22) + (cleanText.length > 22 ? '…' : '');
@@ -5475,18 +6213,18 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                 }
                 assignSelect.onchange = () => {
                     card.matchedHighlightId = assignSelect.value || null;
-                    card.matchReason = assignSelect.value ? '手动指定' : undefined;
+                    card.matchReason = assignSelect.value ? s.matchManualAssign : undefined;
                     this.render();
                 };
                 const btnGroup = actions.createDiv({ cls: 'kt-wb-toolbar-group' });
-                const editBtn = btnGroup.createEl('button', { text: '✏️', cls: 'kt-wb-mini-btn', attr: { title: '编辑此条笔记' } });
+                const editBtn = btnGroup.createEl('button', { text: '✏️', cls: 'kt-wb-mini-btn', attr: { title: s.cardEditTooltip } });
                 editBtn.onclick = () => {
                     this.editingCardId = this.editingCardId === card.id ? null : card.id;
                     this.render();
                 };
                 const willCollapse = resolveCardShouldCollapse(card, this.strategy);
                 const modeBtn = btnGroup.createEl('button', {
-                    text: willCollapse ? '📁 折叠' : '✨ 内联',
+                    text: willCollapse ? s.cardModeCollapse : s.cardModeInline,
                     cls: 'kt-wb-mini-btn'
                 });
                 modeBtn.onclick = () => {
@@ -5526,20 +6264,20 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
             }
         };
         const rightHeader = rightPane.createDiv({ cls: 'kt-wb-pane-header' });
-        const layoutBadge = ((_a = this.highlights[0]) === null || _a === void 0 ? void 0 : _a.layout) === 'card-per-highlight' ? '独立卡片' : '章节大纲';
+        const layoutBadge = ((_a = this.highlights[0]) === null || _a === void 0 ? void 0 : _a.layout) === 'card-per-highlight' ? s.layoutCard : s.layoutOutline;
         rightHeader.createSpan({
             text: this.targetFile && this.highlights.length > 0
-                ? `📖 ${this.targetFile.basename}（${this.highlights.length} 条高亮 · ${layoutBadge}）`
-                : '📖 书笔记高亮画布'
+                ? s.canvasTitleLoaded(this.targetFile.basename, this.highlights.length, layoutBadge)
+                : s.canvasTitleEmpty
         });
         const rightHeaderActions = rightHeader.createDiv({ cls: 'kt-wb-header-actions' });
         if (this.highlights.length > 0) {
             const withNotesCount = this.highlights.filter((h) => h.existingNotes.length > 0).length;
             const previewBtn = rightHeaderActions.createEl('button', {
-                text: `👁️ 已有笔记 (${withNotesCount})`,
+                text: s.existingNotesBtn(withNotesCount),
                 cls: `kt-wb-mini-btn${this.showExistingNotes ? ' is-active' : ''}`
             });
-            previewBtn.title = this.showExistingNotes ? '点击收起全部已有笔记（仅看高亮）' : '点击展开所有高亮下已写入的笔记';
+            previewBtn.title = this.showExistingNotes ? s.existingNotesCollapseTip : s.existingNotesExpandTip;
             previewBtn.onclick = () => {
                 this.showExistingNotes = !this.showExistingNotes;
                 this.expandedExistingHlIds.clear();
@@ -5548,7 +6286,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
             };
         }
         if (this.targetFile) {
-            const openFileBtn = rightHeaderActions.createEl('button', { text: '打开笔记 ↗', cls: 'kt-wb-mini-btn' });
+            const openFileBtn = rightHeaderActions.createEl('button', { text: s.openNoteBtn, cls: 'kt-wb-mini-btn' });
             openFileBtn.onclick = async () => {
                 if (this.targetFile) {
                     await this.app.workspace.getLeaf(false).openFile(this.targetFile);
@@ -5557,9 +6295,9 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
         }
         if (this.targetFile || this.highlights.length > 0) {
             const clearBookBtn = rightHeaderActions.createEl('button', {
-                text: '清空',
+                text: s.clearBtn,
                 cls: 'kt-wb-mini-btn',
-                attr: { title: '仅清空当前工作台视图，不会修改或删除原书笔记文件' }
+                attr: { title: s.clearCanvasTooltip }
             });
             clearBookBtn.onclick = () => {
                 this.targetFile = null;
@@ -5595,23 +6333,23 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
             emptyDrop.createDiv({
                 cls: 'kt-wb-empty-title',
                 text: this.targetFile
-                    ? `「${this.targetFile.basename}」里还没有可对齐的书摘高亮`
-                    : '拖入阅读器导出文件，或搜索一本已有书笔记'
+                    ? s.canvasEmptyBookTitle(this.targetFile.basename)
+                    : s.canvasEmptyNoBookTitle
             });
             emptyDrop.createDiv({
                 cls: 'kt-wb-empty-desc',
                 text: this.targetFile
-                    ? '你可以直接把 Kindle / 微信读书 / KOReader / Kobo / Boox / 静读天下导出文件拖到这里导入新书，或切换另一份已导入的书笔记。'
-                    : '支持拖入 Kindle (.html / My Clippings.txt)、微信读书 (.txt)、KOReader (.json)、Kobo、Readest (.md)、Thorium (.annotation)、Boox (.txt) 或静读天下 (.mrexpt)，也可直接粘贴书摘。'
+                    ? s.canvasEmptyBookDesc
+                    : s.canvasEmptyNoBookDesc
             });
             const actionBar = emptyDrop.createDiv({ cls: 'kt-wb-empty-actions' });
             const importCta = actionBar.createEl('button', {
-                text: '📥 导入或粘贴书摘',
+                text: s.canvasCtaImport,
                 cls: 'kt-wb-btn kt-wb-btn-primary'
             });
             importCta.onclick = () => this.openBookImportModal();
             const searchCta = actionBar.createEl('button', {
-                text: '🔍 搜索已有书笔记',
+                text: s.canvasCtaSearch,
                 cls: 'kt-wb-btn'
             });
             searchCta.onclick = () => this.openBookSearchModal();
@@ -5642,7 +6380,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                     const dragged = this.cards.find((c) => c.id === cardId);
                     if (dragged) {
                         dragged.matchedHighlightId = hl.id;
-                        dragged.matchReason = '手动拖拽';
+                        dragged.matchReason = s.matchManualDrag;
                         this.render();
                     }
                 };
@@ -5651,7 +6389,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                     ? `#${hl.explicitSeq}`
                     : hl.explicitPrefix && hl.explicitPrefixNum
                         ? `${hl.explicitPrefix}${hl.explicitPrefixNum}`
-                        : `#${hl.virtualIndex} (仅屏幕显示)`;
+                        : s.virtualIndexLabel(hl.virtualIndex);
                 metaRow.createSpan({
                     text: indexLabel,
                     cls: `kt-wb-badge${!hl.explicitSeq && !hl.explicitPrefix ? ' kt-wb-badge-virtual' : ' kt-wb-badge-anchor'}`
@@ -5661,7 +6399,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                     (this.showExistingNotes ? !this.collapsedExistingHlIds.has(hl.id) : this.expandedExistingHlIds.has(hl.id));
                 if (hl.existingNotes.length > 0) {
                     const existingPill = metaRow.createEl('button', {
-                        text: `📝 已有 ${hl.existingNotes.length} 条笔记 ${isExistingExpanded ? '▴' : '▾'}`,
+                        text: s.hlExistingPill(hl.existingNotes.length, isExistingExpanded),
                         cls: `kt-wb-mini-btn kt-wb-existing-pill${isExistingExpanded ? ' is-active' : ''}`
                     });
                     existingPill.onclick = (e) => {
@@ -5690,7 +6428,7 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                     const existingBox = hlCard.createDiv({ cls: 'kt-wb-existing-list' });
                     existingBox.createDiv({
                         cls: 'kt-wb-existing-header',
-                        text: '💾 已写入笔记（仍可继续拖入追加）'
+                        text: s.hlExistingHeader
                     });
                     for (const noteText of hl.existingNotes) {
                         existingBox.createDiv({ cls: 'kt-wb-existing-item', text: noteText });
@@ -5708,18 +6446,18 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                         });
                         const hdr = itemEl.createDiv({ cls: 'kt-wb-attached-header' });
                         hdr.createSpan({
-                            text: willCollapse ? '📁 折叠块预览' : structure.hasHierarchy ? '✨ 内联（智能缩进预览）' : '✨ 内联并列预览'
+                            text: willCollapse ? s.previewCollapsible : structure.hasHierarchy ? s.previewInlineIndent : s.previewInline
                         });
                         const btns = hdr.createDiv({ cls: 'kt-wb-toolbar-group' });
                         const toggleBtn = btns.createEl('button', {
-                            text: willCollapse ? '改内联' : '改折叠',
+                            text: willCollapse ? s.switchToInlineBtn : s.switchToCollapseBtn,
                             cls: 'kt-wb-mini-btn'
                         });
                         toggleBtn.onclick = () => {
                             card.renderMode = willCollapse ? 'inline' : 'collapsible';
                             this.render();
                         };
-                        const detachBtn = btns.createEl('button', { text: '解绑', cls: 'kt-wb-mini-btn' });
+                        const detachBtn = btns.createEl('button', { text: s.detachBtn, cls: 'kt-wb-mini-btn' });
                         detachBtn.onclick = () => {
                             card.matchedHighlightId = null;
                             card.matchReason = undefined;
@@ -5729,12 +6467,12 @@ class ExternalNoteWorkbenchView extends obsidian_1.ItemView {
                             const previewBox = itemEl.createDiv({ cls: 'kt-wb-callout-preview' });
                             const titleRow = previewBox.createDiv({ cls: 'kt-wb-callout-title-row' });
                             titleRow.createSpan({ text: noteIcon });
-                            const defaultTitle = resolveDefaultCollapsibleTitle(structure);
+                            const defaultTitle = resolveDefaultCollapsibleTitle(structure, s.defaultNoteTitle);
                             const titleInput = titleRow.createEl('input', {
                                 type: 'text',
                                 cls: 'kt-wb-title-input',
                                 value: card.customTitle || '',
-                                attr: { placeholder: `${defaultTitle}（点击可自定义小总结标题）` }
+                                attr: { placeholder: s.customTitlePlaceholder(defaultTitle) }
                             });
                             titleInput.oninput = () => {
                                 card.customTitle = titleInput.value;

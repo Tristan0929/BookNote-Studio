@@ -2,6 +2,12 @@
 
 All notable changes to **BookNote Studio** (formerly *Kindle Transformation*) are documented in this file.
 
+## [2.0.3] - 2026-12-20
+
+### Improved
+- **Full Internationalization (i18n) for BookNote Studio, Bookshelf, Modals & OCR Settings**: All UI labels, tooltips, empty states, status badges, match reasons, modals (Import Highlights, Book Search, Backup Manager, Custom Cover, OCR Review), and the OCR settings section now dynamically follow the language selected in Plugin Settings (`Auto`, `English`, `简体中文`, `Español`, `日本語`, `Français`, `Deutsch`).
+- **Live Language Switching**: Changing the language dropdown in Plugin Settings now immediately refreshes any open BookNote Studio tabs without restarting Obsidian.
+
 ## [2.0.2] - 2026-12-20
 
 ### Added
