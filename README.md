@@ -2,7 +2,7 @@
 
 **An all-in-one reading notes studio and visual bookshelf for Obsidian** — import highlights from Kindle, WeRead, KOReader, Kobo, Readest, Thorium Reader, Onyx Boox, and Moon+ Reader, align external Word / Markdown / handwritten OCR notes onto your highlights via drag-and-drop, and manage your reading library in Grid or Kanban view.
 
-> **🚀 [Try the Interactive Live Demo (No Installation Required) →](https://tristan0929.github.io/BookNote-Studio/)** · **📘 [Evolution Infobook (v1.0 → v2.0)](docs/infobook.html)** *(also linked from the Live Demo header)*
+> **🚀 [Try the Interactive Live Demo (No Installation Required) →](https://tristan0929.github.io/BookNote-Studio/)** · **📘 [Evolution Infobook (v1.0 → v2.0)](https://tristan0929.github.io/BookNote-Studio/))** *(also linked from the Live Demo header)*
 >
 > *Upgrading from Kindle Transformation v1.x?* Your plugin ID (`kindle-transformation`) stays identical—update directly inside Obsidian with zero data loss and all settings preserved.
 
