@@ -79,8 +79,9 @@ interface NumberingState {
 
 export const VIEW_TYPE_EXTERNAL_WORKBENCH = 'kt-external-workbench';
 
-export type ExternalNoteRenderMode = 'auto' | 'inline' | 'collapsible';
-export type ExternalNoteStrategy = 'smart-auto' | 'always-inline' | 'always-collapsible';
+export type ResolvedExternalNoteMode = 'inline' | 'collapsible' | 'expanded';
+export type ExternalNoteRenderMode = 'auto' | 'inline' | 'collapsible' | 'expanded';
+export type ExternalNoteStrategy = 'smart-auto' | 'always-inline' | 'always-collapsible' | 'always-expanded';
 
 export interface ExternalNoteCard {
 	id: string;
@@ -3153,6 +3154,7 @@ interface StudioStrings {
 	strategySmart: string;
 	strategyInline: string;
 	strategyCollapsible: string;
+	strategyExpanded: string;
 	autoMatchBtn: string;
 	writeNotesBtn: (count: number) => string;
 	backupBeforeWrite: string;
@@ -3192,6 +3194,7 @@ interface StudioStrings {
 	cardAssignPlaceholder: string;
 	cardEditTooltip: string;
 	cardModeCollapse: string;
+	cardModeExpand: string;
 	cardModeInline: string;
 	// Right Canvas
 	layoutCard: string;
@@ -3213,6 +3216,7 @@ interface StudioStrings {
 	hlExistingPill: (count: number, expanded: boolean) => string;
 	hlExistingHeader: string;
 	previewCollapsible: string;
+	previewExpanded: string;
 	previewInlineIndent: string;
 	previewInline: string;
 	switchToInlineBtn: string;
@@ -3226,6 +3230,11 @@ interface StudioStrings {
 	noticeUnsupportedExtFile: (name: string) => string;
 	noticeParseFailed: (name: string, msg: string) => string;
 	noticeExtParsed: (count: number, matched: number) => string;
+	noticeAllExtAlreadyAdded: (total: number) => string;
+	noticeIncrementalMatched: (added: number, skipped: number, targets: string, unmatched: number) => string;
+	noticeIncrementalUnmatched: (added: number, skipped: number) => string;
+	noticeAllNewMatched: (added: number, targets: string, unmatched: number) => string;
+	noticeAllNewUnmatched: (added: number) => string;
 	noticePasteParsed: (count: number, matched: number) => string;
 	noticeSelectBookFirst: string;
 	noticeAddExtNotesFirst: string;
@@ -3353,7 +3362,8 @@ const STUDIO_EN: StudioStrings = {
 	importHighlightsBtn: '📥 Import Highlights',
 	strategySmart: 'Smart Layout',
 	strategyInline: 'All Inline',
-	strategyCollapsible: 'All Collapsible',
+	strategyCollapsible: 'All Collapsible [!note]-',
+	strategyExpanded: 'All Expanded [!note]',
 	autoMatchBtn: '✨ Auto-Match',
 	writeNotesBtn: (count) => `💾 Write Notes (${count})`,
 	backupBeforeWrite: 'Backup before write',
@@ -3392,6 +3402,7 @@ const STUDIO_EN: StudioStrings = {
 	cardAssignPlaceholder: 'Drag or select target highlight…',
 	cardEditTooltip: 'Edit this note',
 	cardModeCollapse: '📁 Collapse',
+	cardModeExpand: '📂 Expand',
 	cardModeInline: '✨ Inline',
 	layoutCard: 'Card Layout',
 	layoutOutline: 'Chapter Outline',
@@ -3411,7 +3422,8 @@ const STUDIO_EN: StudioStrings = {
 	virtualIndexLabel: (idx) => `#${idx} (screen only)`,
 	hlExistingPill: (count, expanded) => `📝 ${count} existing note${count === 1 ? '' : 's'} ${expanded ? '▴' : '▾'}`,
 	hlExistingHeader: '💾 Saved notes (drag more cards here to append)',
-	previewCollapsible: '📁 Collapsible preview',
+	previewCollapsible: '📁 Collapsible [!note]-',
+	previewExpanded: '📂 Expanded [!note]',
 	previewInlineIndent: '✨ Inline (smart indent preview)',
 	previewInline: '✨ Inline preview',
 	switchToInlineBtn: 'To Inline',
@@ -3424,6 +3436,14 @@ const STUDIO_EN: StudioStrings = {
 	noticeUnsupportedExtFile: (name) => `⚠️ Unsupported external note format: ${name} (supports .docx / .md / .txt and images)`,
 	noticeParseFailed: (name, msg) => `⚠️ Failed to parse ${name}: ${msg}`,
 	noticeExtParsed: (count, matched) => `✨ Parsed ${count} external note${count === 1 ? '' : 's'}${matched > 0 ? ` (${matched} auto-matched)` : ''}`,
+	noticeAllExtAlreadyAdded: (total) => `✅ Identical to existing notes — all ${total} already added.`,
+	noticeIncrementalMatched: (added, skipped, targets, unmatched) =>
+		`✅ Added ${added} incremental note${added === 1 ? '' : 's'} to ${targets} (skipped ${skipped} duplicate${skipped === 1 ? '' : 's'}${unmatched > 0 ? `, ${unmatched} unassigned` : ''}).`,
+	noticeIncrementalUnmatched: (added, skipped) =>
+		`✅ Found ${added} incremental note${added === 1 ? '' : 's'} (skipped ${skipped} duplicate${skipped === 1 ? '' : 's'}). Select a book note or drag to assign.`,
+	noticeAllNewMatched: (added, targets, unmatched) =>
+		`✅ Added ${added} note${added === 1 ? '' : 's'} to ${targets}${unmatched > 0 ? ` (${unmatched} unassigned)` : ''}.`,
+	noticeAllNewUnmatched: (added) => `✅ Parsed ${added} note${added === 1 ? '' : 's'}. Select a book note or drag to assign.`,
 	noticePasteParsed: (count, matched) => `✨ Parsed ${count} pasted note${count === 1 ? '' : 's'}${matched > 0 ? ` (${matched} auto-matched)` : ''}`,
 	noticeSelectBookFirst: 'Please import highlights or select an existing book note on the right first.',
 	noticeAddExtNotesFirst: 'Please drop external notes or paste text on the left first.',
@@ -3555,7 +3575,8 @@ const STUDIO_ZH: StudioStrings = {
 	importHighlightsBtn: '📥 导入书摘',
 	strategySmart: '智能排版',
 	strategyInline: '全部内联',
-	strategyCollapsible: '全部折叠',
+	strategyCollapsible: '全部折叠 [!note]-',
+	strategyExpanded: '全部展开 [!note]',
 	autoMatchBtn: '✨ 智能匹配',
 	writeNotesBtn: (count) => `💾 写入笔记 (${count})`,
 	backupBeforeWrite: '写前备份',
@@ -3594,6 +3615,7 @@ const STUDIO_ZH: StudioStrings = {
 	cardAssignPlaceholder: '拖拽或选择目标高亮…',
 	cardEditTooltip: '编辑此条笔记',
 	cardModeCollapse: '📁 折叠',
+	cardModeExpand: '📂 展开',
 	cardModeInline: '✨ 内联',
 	layoutCard: '独立卡片',
 	layoutOutline: '章节大纲',
@@ -3613,7 +3635,8 @@ const STUDIO_ZH: StudioStrings = {
 	virtualIndexLabel: (idx) => `#${idx} (仅屏幕显示)`,
 	hlExistingPill: (count, expanded) => `📝 已有 ${count} 条笔记 ${expanded ? '▴' : '▾'}`,
 	hlExistingHeader: '💾 已写入笔记（仍可继续拖入追加）',
-	previewCollapsible: '📁 折叠块预览',
+	previewCollapsible: '📁 折叠块 [!note]-',
+	previewExpanded: '📂 展开块 [!note]',
 	previewInlineIndent: '✨ 内联（智能缩进预览）',
 	previewInline: '✨ 内联并列预览',
 	switchToInlineBtn: '改内联',
@@ -3626,6 +3649,14 @@ const STUDIO_ZH: StudioStrings = {
 	noticeUnsupportedExtFile: (name) => `⚠️ 暂不支持的外部笔记格式：${name}（支持 .docx / .md / .txt 及图片）`,
 	noticeParseFailed: (name, msg) => `⚠️ 解析失败 ${name}: ${msg}`,
 	noticeExtParsed: (count, matched) => `✨ 已解析 ${count} 条外部笔记${matched > 0 ? `（自动匹配 ${matched} 条）` : ''}`,
+	noticeAllExtAlreadyAdded: (total) => `✅ 与已有笔记一致，共 ${total} 条均已添加，无需重复导入。`,
+	noticeIncrementalMatched: (added, skipped, targets, unmatched) =>
+		`✅ 已将 ${added} 条增量笔记添加至 ${targets}（已跳过 ${skipped} 条一致笔记${unmatched > 0 ? `，另有 ${unmatched} 条待手动分配` : ''}）`,
+	noticeIncrementalUnmatched: (added, skipped) =>
+		`✅ 识别到 ${added} 条增量笔记（已跳过 ${skipped} 条一致笔记），已加入左侧待分配。`,
+	noticeAllNewMatched: (added, targets, unmatched) =>
+		`✅ 已将 ${added} 条笔记匹配至 ${targets}${unmatched > 0 ? `（另有 ${unmatched} 条待手动分配）` : ''}`,
+	noticeAllNewUnmatched: (added) => `✅ 已解析 ${added} 条笔记，请先选择书笔记或手动拖拽分配。`,
 	noticePasteParsed: (count, matched) => `✨ 已解析 ${count} 条粘贴笔记${matched > 0 ? `（自动匹配 ${matched} 条）` : ''}`,
 	noticeSelectBookFirst: '请先在右侧导入书高亮或搜索选择一本已有书笔记。',
 	noticeAddExtNotesFirst: '请先在左侧拖入外部笔记或粘贴文本。',
@@ -3666,7 +3697,8 @@ const STUDIO_ES: StudioStrings = {
 	importHighlightsBtn: '📥 Importar subrayados',
 	strategySmart: 'Diseño inteligente',
 	strategyInline: 'Todo en línea',
-	strategyCollapsible: 'Todo plegable',
+	strategyCollapsible: 'Todo plegable [!note]-',
+	strategyExpanded: 'Todo expandido [!note]',
 	autoMatchBtn: '✨ Emparejar',
 	writeNotesBtn: (count) => `💾 Guardar notas (${count})`,
 	backupBeforeWrite: 'Respaldo previo',
@@ -3695,6 +3727,7 @@ const STUDIO_ES: StudioStrings = {
 	cardCancelBtn: 'Cancelar',
 	cardAssignPlaceholder: 'Arrastra o elige un subrayado…',
 	cardModeCollapse: '📁 Plegar',
+	cardModeExpand: '📂 Expandir',
 	cardModeInline: '✨ En línea',
 	layoutCard: 'Tarjetas',
 	layoutOutline: 'Esquema',
@@ -3743,7 +3776,8 @@ const STUDIO_JA: StudioStrings = {
 	importHighlightsBtn: '📥 ハイライトを取り込む',
 	strategySmart: 'スマート配置',
 	strategyInline: 'すべてインライン',
-	strategyCollapsible: 'すべて折りたたみ',
+	strategyCollapsible: 'すべて折りたたみ [!note]-',
+	strategyExpanded: 'すべて展開 [!note]',
 	autoMatchBtn: '✨ 自動マッチング',
 	writeNotesBtn: (count) => `💾 ノートに書き込む (${count})`,
 	backupBeforeWrite: '書込前バックアップ',
@@ -3772,6 +3806,7 @@ const STUDIO_JA: StudioStrings = {
 	cardCancelBtn: 'キャンセル',
 	cardAssignPlaceholder: 'ドラッグまたはハイライトを選択…',
 	cardModeCollapse: '📁 折りたたみ',
+	cardModeExpand: '📂 展開',
 	cardModeInline: '✨ インライン',
 	layoutCard: 'カード形式',
 	layoutOutline: '章アウトライン',
@@ -3820,7 +3855,8 @@ const STUDIO_FR: StudioStrings = {
 	importHighlightsBtn: '📥 Importer des extraits',
 	strategySmart: 'Mise en page auto',
 	strategyInline: 'Tout en ligne',
-	strategyCollapsible: 'Tout repliable',
+	strategyCollapsible: 'Tout repliable [!note]-',
+	strategyExpanded: 'Tout déplié [!note]',
 	autoMatchBtn: '✨ Associer',
 	writeNotesBtn: (count) => `💾 Écrire les notes (${count})`,
 	backupBeforeWrite: 'Sauvegarde avant écriture',
@@ -3849,6 +3885,7 @@ const STUDIO_FR: StudioStrings = {
 	cardCancelBtn: 'Annuler',
 	cardAssignPlaceholder: 'Glisser ou choisir un extrait…',
 	cardModeCollapse: '📁 Replier',
+	cardModeExpand: '📂 Déplier',
 	cardModeInline: '✨ En ligne',
 	layoutCard: 'Cartes',
 	layoutOutline: 'Plan par chapitre',
@@ -3897,7 +3934,8 @@ const STUDIO_DE: StudioStrings = {
 	importHighlightsBtn: '📥 Markierungen importieren',
 	strategySmart: 'Smart-Layout',
 	strategyInline: 'Alle Inline',
-	strategyCollapsible: 'Alle einklappbar',
+	strategyCollapsible: 'Alle einklappbar [!note]-',
+	strategyExpanded: 'Alle aufgeklappt [!note]',
 	autoMatchBtn: '✨ Auto-Zuordnung',
 	writeNotesBtn: (count) => `💾 Notizen schreiben (${count})`,
 	backupBeforeWrite: 'Backup vor Schreiben',
@@ -3926,6 +3964,7 @@ const STUDIO_DE: StudioStrings = {
 	cardCancelBtn: 'Abbrechen',
 	cardAssignPlaceholder: 'Ziehen oder Markierung wählen…',
 	cardModeCollapse: '📁 Einklappen',
+	cardModeExpand: '📂 Aufklappen',
 	cardModeInline: '✨ Inline',
 	layoutCard: 'Karten',
 	layoutOutline: 'Kapitelgliederung',
@@ -5364,6 +5403,37 @@ function extractMatchTokens(text: string): Set<string> {
 	return tokens;
 }
 
+function normalizeNoteForDedup(text: string, noteIcon = ''): string {
+	let s = (text || '')
+		.replace(/<!--\s*kt-ext:[a-f0-9]+\s*-->/gi, '')
+		.replace(/\r\n/g, '\n')
+		.replace(/\r/g, '\n')
+		.trim();
+	if (noteIcon && s.startsWith(noteIcon)) {
+		s = s.slice(noteIcon.length).trim();
+	}
+	s = s.replace(/^(?:🦊|✍️|📝|💭|💡)\s*/u, '');
+	s = s
+		.replace(/^==([\s\S]+)==$/, '$1')
+		.replace(/^\*\*([\s\S]+)\*\*$/, '$1')
+		.replace(/^\*([\s\S]+)\*$/, '$1');
+	return s.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function collectHighlightNormalizedNotes(hl: TargetHighlightItem, noteIcon: string): Set<string> {
+	const set = new Set<string>();
+	for (const existing of hl.existingNotes) {
+		const full = normalizeNoteForDedup(existing, noteIcon);
+		if (full) set.add(full);
+		const nlIdx = existing.indexOf('\n');
+		if (nlIdx !== -1) {
+			const rest = normalizeNoteForDedup(existing.slice(nlIdx + 1), noteIcon);
+			if (rest) set.add(rest);
+		}
+	}
+	return set;
+}
+
 export function autoMatchExternalNotes(
 	cards: ExternalNoteCard[],
 	highlights: TargetHighlightItem[],
@@ -5445,12 +5515,15 @@ export function autoMatchExternalNotes(
 	return matchedCount;
 }
 
-export function resolveCardShouldCollapse(card: ExternalNoteCard, strategy: ExternalNoteStrategy): boolean {
-	if (card.renderMode === 'inline') return false;
-	if (card.renderMode === 'collapsible') return true;
-	if (strategy === 'always-inline') return false;
-	if (strategy === 'always-collapsible') return true;
-	return card.body.includes('\n') || card.body.length > 80;
+export function resolveCardRenderMode(
+	card: ExternalNoteCard,
+	strategy: ExternalNoteStrategy
+): ResolvedExternalNoteMode {
+	if (card.renderMode !== 'auto') return card.renderMode;
+	if (strategy === 'always-inline') return 'inline';
+	if (strategy === 'always-collapsible') return 'collapsible';
+	if (strategy === 'always-expanded') return 'expanded';
+	return card.body.includes('\n') || card.body.length > 80 ? 'collapsible' : 'inline';
 }
 
 function buildStyledLabelBadge(
@@ -5531,7 +5604,7 @@ function resolveDefaultCollapsibleTitle(structure: NoteStructureInfo, fallback =
 function formatExternalNoteBlock(
 	card: ExternalNoteCard,
 	layout: LayoutMode,
-	collapse: boolean,
+	mode: ResolvedExternalNoteMode,
 	plugin: KindleTransformationPlugin
 ): string[] {
 	const noteIcon = plugin.settings.noteIcon.trim() || '✍️';
@@ -5539,7 +5612,7 @@ function formatExternalNoteBlock(
 	const structure = analyzeNoteStructure(card.body);
 	if (structure.allLines.length === 0) return [];
 
-	if (!collapse) {
+	if (mode === 'inline') {
 		if (structure.hasHierarchy) {
 			// Smart hierarchy: lead line at sibling level, sub-items cleanly indented underneath
 			const leadPrefix = layout === 'card-per-highlight' ? '> ' : '>   - ';
@@ -5566,25 +5639,38 @@ function formatExternalNoteBlock(
 		return rendered;
 	}
 
-	// Collapsible mode: real Obsidian foldable nested callout in BOTH chapter-list and card-per-highlight!
+	// Callout block mode: collapsible ([!note]-) or expanded ([!note]) in BOTH chapter-list and card-per-highlight
 	const customTitle = (card.customTitle || '').trim();
 	const rawTitle = customTitle || resolveDefaultCollapsibleTitle(structure, plugin.getStudioStrings().defaultNoteTitle);
 	const titleText = `${noteIcon} ${escapeRawHtmlTags(rawTitle)}`;
-	const contentLines = !customTitle && structure.hasHierarchy ? structure.childLines : structure.allLines;
+	const rawBodyLines = card.body.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+	const useHierarchyChildren = !customTitle && structure.hasHierarchy;
+	const contentLines = useHierarchyChildren ? structure.childLines : rawBodyLines;
+	const calloutHeader = mode === 'expanded' ? '[!note]' : '[!note]-';
 
 	const out: string[] = [];
 	if (layout === 'card-per-highlight') {
 		out.push('>');
 	}
-	out.push(`> > [!note]- ${titleText} ${marker}`);
+	out.push(`> > ${calloutHeader} ${titleText} ${marker}`);
 	if (contentLines.length === 0) {
 		out.push(`> > ${escapeRawHtmlTags(structure.leadLine)}`);
 	} else {
-		for (const line of contentLines) {
-			if (structure.hasHierarchy && isHierarchicalChildLine(line)) {
-				out.push(formatIndentedChildLine(line, '> > '));
+		let prevBlank = false;
+		for (const rawLine of contentLines) {
+			const trimmed = rawLine.trim();
+			if (!trimmed) {
+				if (!prevBlank && out.length > (layout === 'card-per-highlight' ? 2 : 1)) {
+					out.push('> >');
+					prevBlank = true;
+				}
+				continue;
+			}
+			prevBlank = false;
+			if (structure.hasHierarchy && isHierarchicalChildLine(trimmed)) {
+				out.push(formatIndentedChildLine(trimmed, '> > '));
 			} else {
-				out.push(`> > ${escapeRawHtmlTags(line)}`);
+				out.push(`> > ${escapeRawHtmlTags(trimmed)}`);
 			}
 		}
 	}
@@ -5623,13 +5709,17 @@ export function applyExternalNotesToMarkdown(
 		const toInsert: string[] = [];
 		let upgradeStyle: { prefix: string; color: string; label: string } | null = null;
 
+		const writeNoteIcon = plugin.settings.noteIcon.trim() || '✍️';
+		const existingNormSet = collectHighlightNormalizedNotes(hl, writeNoteIcon);
 		for (const card of attached) {
-			if (hl.existingExtHashes.has(card.hash.toLowerCase())) {
+			const cardNorm = normalizeNoteForDedup(card.body, writeNoteIcon);
+			if (hl.existingExtHashes.has(card.hash.toLowerCase()) || (cardNorm && existingNormSet.has(cardNorm))) {
 				skippedDuplicates++;
 				continue;
 			}
-			const collapse = resolveCardShouldCollapse(card, strategy);
-			const formattedLines = formatExternalNoteBlock(card, hl.layout, collapse, plugin);
+			if (cardNorm) existingNormSet.add(cardNorm);
+			const renderMode = resolveCardRenderMode(card, strategy);
+			const formattedLines = formatExternalNoteBlock(card, hl.layout, renderMode, plugin);
 			if (formattedLines.length > 0) {
 				toInsert.push(...formattedLines);
 				insertedCount++;
@@ -6763,6 +6853,79 @@ class ExternalNoteWorkbenchView extends ItemView {
 		}
 	}
 
+	private addParsedExternalCards(parsed: ExternalNoteCard[]) {
+		if (parsed.length === 0) return;
+		const s = this.plugin.getStudioStrings();
+		const noteIcon = this.plugin.settings.noteIcon.trim() || '✍️';
+
+		const existingHashes = new Set<string>();
+		const existingNorms = new Set<string>();
+		for (const hl of this.highlights) {
+			for (const h of hl.existingExtHashes) existingHashes.add(h.toLowerCase());
+			for (const norm of collectHighlightNormalizedNotes(hl, noteIcon)) existingNorms.add(norm);
+		}
+		for (const c of this.cards) {
+			existingHashes.add(c.hash.toLowerCase());
+			const norm = normalizeNoteForDedup(c.body, noteIcon);
+			if (norm) existingNorms.add(norm);
+		}
+
+		const freshCards: ExternalNoteCard[] = [];
+		let skippedCount = 0;
+		for (const card of parsed) {
+			const norm = normalizeNoteForDedup(card.body, noteIcon);
+			if (existingHashes.has(card.hash.toLowerCase()) || (norm && existingNorms.has(norm))) {
+				skippedCount++;
+				continue;
+			}
+			existingHashes.add(card.hash.toLowerCase());
+			if (norm) existingNorms.add(norm);
+			freshCards.push(card);
+		}
+
+		if (freshCards.length === 0) {
+			new Notice(s.noticeAllExtAlreadyAdded(parsed.length), 6000);
+			return;
+		}
+
+		this.cards.push(...freshCards);
+		if (this.highlights.length > 0) {
+			autoMatchExternalNotes(freshCards, this.highlights, this.plugin);
+		}
+
+		const matchedIndices = Array.from(
+			new Set(
+				freshCards
+					.map((c) => {
+						if (!c.matchedHighlightId) return null;
+						const hl = this.highlights.find((h) => h.id === c.matchedHighlightId);
+						return hl ? hl.virtualIndex : null;
+					})
+					.filter((n): n is number => n !== null)
+			)
+		).sort((a, b) => a - b);
+
+		const unmatchedCount = freshCards.filter((c) => !c.matchedHighlightId).length;
+		const lang = resolveLanguage(this.plugin.settings.language);
+		const sep = lang === 'zh' || lang === 'ja' ? '、' : ', ';
+		const targetsText = matchedIndices.map((n) => `#${n}`).join(sep);
+
+		if (skippedCount > 0) {
+			if (matchedIndices.length > 0) {
+				new Notice(s.noticeIncrementalMatched(freshCards.length, skippedCount, targetsText, unmatchedCount), 7000);
+			} else {
+				new Notice(s.noticeIncrementalUnmatched(freshCards.length, skippedCount), 6000);
+			}
+		} else {
+			if (matchedIndices.length > 0) {
+				new Notice(s.noticeAllNewMatched(freshCards.length, targetsText, unmatchedCount), 6000);
+			} else {
+				new Notice(s.noticeAllNewUnmatched(freshCards.length), 5000);
+			}
+		}
+		this.render();
+	}
+
 	private openOcrModal(files: File[] = []) {
 		new OcrReviewModal(
 			this.app,
@@ -6770,11 +6933,7 @@ class ExternalNoteWorkbenchView extends ItemView {
 			files,
 			(text, sourceLabel) => {
 				const parsed = parseExternalNotesToIR(text, sourceLabel, this.plugin);
-				this.cards.push(...parsed);
-				const matched =
-					this.highlights.length > 0 ? autoMatchExternalNotes(this.cards, this.highlights, this.plugin) : 0;
-				new Notice(this.plugin.getStudioStrings().noticeOcrParsed(parsed.length, matched));
-				this.render();
+				this.addParsedExternalCards(parsed);
 			},
 			async (title, text) => {
 				const target = await this.plugin.importReadingFiles([{ content: text, name: `${title}.txt` }], false);
@@ -6787,7 +6946,7 @@ class ExternalNoteWorkbenchView extends ItemView {
 	}
 
 	private async ingestExternalNoteFiles(fileList: FileList) {
-		let addedTotal = 0;
+		const parsedBatch: ExternalNoteCard[] = [];
 		const imageFiles: File[] = [];
 		for (const file of Array.from(fileList)) {
 			try {
@@ -6797,15 +6956,11 @@ class ExternalNoteWorkbenchView extends ItemView {
 				} else if (lower.endsWith('.docx')) {
 					const buf = await file.arrayBuffer();
 					const { text, paragraphColors } = await extractDocxTextWithColors(buf);
-					const parsed = parseExternalNotesToIR(text, 'Word (.docx)', this.plugin, paragraphColors);
-					this.cards.push(...parsed);
-					addedTotal += parsed.length;
+					parsedBatch.push(...parseExternalNotesToIR(text, 'Word (.docx)', this.plugin, paragraphColors));
 				} else if (lower.endsWith('.md') || lower.endsWith('.txt')) {
 					const text = await readFileWithEncodingFallback(file);
 					const srcLabel = lower.endsWith('.md') ? 'Markdown (.md)' : 'Plain Text (.txt)';
-					const parsed = parseExternalNotesToIR(text, srcLabel, this.plugin);
-					this.cards.push(...parsed);
-					addedTotal += parsed.length;
+					parsedBatch.push(...parseExternalNotesToIR(text, srcLabel, this.plugin));
 				} else {
 					new Notice(this.plugin.getStudioStrings().noticeUnsupportedExtFile(file.name));
 				}
@@ -6816,10 +6971,8 @@ class ExternalNoteWorkbenchView extends ItemView {
 			}
 		}
 
-		if (addedTotal > 0) {
-			const matched = this.highlights.length > 0 ? autoMatchExternalNotes(this.cards, this.highlights, this.plugin) : 0;
-			new Notice(this.plugin.getStudioStrings().noticeExtParsed(addedTotal, matched));
-			this.render();
+		if (parsedBatch.length > 0) {
+			this.addParsedExternalCards(parsedBatch);
 		}
 
 		if (imageFiles.length > 0) {
@@ -6857,7 +7010,7 @@ class ExternalNoteWorkbenchView extends ItemView {
 
 	private renderBookshelf(root: HTMLElement) {
 		const s = this.plugin.getStudioStrings();
-		const shelfRoot = root.createDiv({ cls: 'kt-shelf-root' });
+		const shelfRoot = root.createDiv({ cls: 'kt-shelf-root', attr: { 'data-scroll-key': 'shelf' } });
 		const bar = shelfRoot.createDiv({ cls: 'kt-shelf-bar' });
 		const leftBar = bar.createDiv({ cls: 'kt-wb-toolbar-group' });
 		const effectiveFolder = this.plugin.getEffectiveFolderPath();
@@ -7003,7 +7156,77 @@ class ExternalNoteWorkbenchView extends ItemView {
 		}
 	}
 
+	private captureScrollPositions(): Record<string, number> {
+		const saved: Record<string, number> = { __root__: this.contentEl.scrollTop };
+		this.contentEl.querySelectorAll<HTMLElement>('[data-scroll-key]').forEach((el) => {
+			const key = el.dataset.scrollKey;
+			if (key) saved[key] = el.scrollTop;
+		});
+		return saved;
+	}
+
+	private restoreScrollPositions(saved: Record<string, number>) {
+		const apply = () => {
+			if (typeof saved.__root__ === 'number') this.contentEl.scrollTop = saved.__root__;
+			this.contentEl.querySelectorAll<HTMLElement>('[data-scroll-key]').forEach((el) => {
+				const key = el.dataset.scrollKey;
+				if (key && typeof saved[key] === 'number') {
+					el.scrollTop = saved[key];
+				}
+			});
+		};
+		apply();
+		window.requestAnimationFrame(apply);
+	}
+
+	private renderAttachedCardPreviewContent(previewHost: HTMLElement, card: ExternalNoteCard, mode: ResolvedExternalNoteMode) {
+		const s = this.plugin.getStudioStrings();
+		const noteIcon = this.plugin.settings.noteIcon.trim() || '✍️';
+		const structure = analyzeNoteStructure(card.body);
+		previewHost.empty();
+		if (mode !== 'inline') {
+			const previewBox = previewHost.createDiv({ cls: 'kt-wb-callout-preview' });
+			const titleRow = previewBox.createDiv({ cls: 'kt-wb-callout-title-row' });
+			titleRow.createSpan({ text: noteIcon });
+			const defaultTitle = resolveDefaultCollapsibleTitle(structure, s.defaultNoteTitle);
+			const titleInput = titleRow.createEl('input', {
+				type: 'text',
+				cls: 'kt-wb-title-input',
+				value: card.customTitle || '',
+				attr: { placeholder: s.customTitlePlaceholder(defaultTitle) }
+			});
+			titleInput.oninput = () => {
+				card.customTitle = titleInput.value;
+			};
+			titleRow.createSpan({ text: mode === 'expanded' ? '▾' : '▸' });
+
+			const bodyBox = previewBox.createDiv({ cls: 'kt-wb-callout-body' });
+			const useHierarchyChildren = !(card.customTitle || '').trim() && structure.hasHierarchy;
+			if (useHierarchyChildren && structure.childLines.length > 0) {
+				const ul = bodyBox.createEl('ul', { cls: 'kt-wb-preview-sublist' });
+				for (const line of structure.childLines) {
+					ul.createEl('li', { text: line.replace(/^[-*•·]\s+/, '') });
+				}
+			} else {
+				bodyBox.createDiv({ text: card.body, cls: 'kt-wb-card-text' });
+			}
+		} else {
+			const inlineBox = previewHost.createDiv({ cls: 'kt-wb-preview-inline' });
+			if (structure.hasHierarchy) {
+				const leadDiv = inlineBox.createDiv();
+				leadDiv.createSpan({ text: `${noteIcon} ${structure.leadLine}`, cls: 'kt-wb-preview-hl-pill' });
+				const ul = inlineBox.createEl('ul', { cls: 'kt-wb-preview-sublist' });
+				for (const line of structure.childLines) {
+					ul.createEl('li', { text: line.replace(/^[-*•·]\s+/, '') });
+				}
+			} else {
+				inlineBox.createSpan({ text: `${noteIcon} ${card.body}`, cls: 'kt-wb-preview-hl-pill' });
+			}
+		}
+	}
+
 	render() {
+		const savedScroll = this.captureScrollPositions();
 		const s = this.plugin.getStudioStrings();
 		const container = this.contentEl;
 		container.empty();
@@ -7047,6 +7270,7 @@ class ExternalNoteWorkbenchView extends ItemView {
 
 		if (this.activeTab === 'bookshelf') {
 			this.renderBookshelf(root);
+			this.restoreScrollPositions(savedScroll);
 			return;
 		}
 
@@ -7055,7 +7279,8 @@ class ExternalNoteWorkbenchView extends ItemView {
 		[
 			{ val: 'smart-auto', label: s.strategySmart },
 			{ val: 'always-inline', label: s.strategyInline },
-			{ val: 'always-collapsible', label: s.strategyCollapsible }
+			{ val: 'always-collapsible', label: s.strategyCollapsible },
+			{ val: 'always-expanded', label: s.strategyExpanded }
 		].forEach((item) => {
 			const opt = strategySelect.createEl('option', { value: item.val, text: item.label });
 			if (this.strategy === item.val) opt.selected = true;
@@ -7221,11 +7446,8 @@ class ExternalNoteWorkbenchView extends ItemView {
 			const raw = pasteInput.value.trim();
 			if (!raw) return;
 			const parsed = parseExternalNotesToIR(raw, s.pasteSourceLabel, this.plugin);
-			this.cards.push(...parsed);
 			pasteInput.value = '';
-			const matched = this.highlights.length > 0 ? autoMatchExternalNotes(this.cards, this.highlights, this.plugin) : 0;
-			new Notice(s.noticePasteParsed(parsed.length, matched));
-			this.render();
+			this.addParsedExternalCards(parsed);
 		};
 
 		if (this.cards.length > 0) {
@@ -7247,7 +7469,7 @@ class ExternalNoteWorkbenchView extends ItemView {
 			});
 		}
 
-		const leftScroll = leftPane.createDiv({ cls: 'kt-wb-scroll' });
+		const leftScroll = leftPane.createDiv({ cls: 'kt-wb-scroll', attr: { 'data-scroll-key': 'left' } });
 		const visibleCards = this.cards.filter((c) => {
 			if (this.filterMode === 'unassigned') return !c.matchedHighlightId;
 			if (this.filterMode === 'matched') return Boolean(c.matchedHighlightId);
@@ -7305,11 +7527,24 @@ class ExternalNoteWorkbenchView extends ItemView {
 
 				if (this.editingCardId === card.id) {
 					cardEl.setAttr('draggable', 'false');
+					const originalBody = card.body;
+					const originalHash = card.hash;
 					const editTa = cardEl.createEl('textarea', { cls: 'kt-wb-card-edit-ta' });
 					editTa.value = card.body;
-					const editActions = cardEl.createDiv({ cls: 'kt-wb-toolbar-group' });
-					const saveEditBtn = editActions.createEl('button', { text: s.cardSaveBtn, cls: 'kt-wb-mini-btn' });
-					saveEditBtn.onclick = () => {
+					window.requestAnimationFrame(() => {
+						editTa.focus({ preventScroll: true });
+					});
+					editTa.oninput = () => {
+						const liveVal = editTa.value;
+						card.body = liveVal;
+						card.rawText = liveVal;
+						card.hash = shortHash(`${card.source}|${liveVal.trim()}`);
+						const liveMode = resolveCardRenderMode(card, this.strategy);
+						this.contentEl.querySelectorAll<HTMLElement>(`[data-card-preview-id="${card.id}"]`).forEach((host) => {
+							this.renderAttachedCardPreviewContent(host, card, liveMode);
+						});
+					};
+					const commitEdit = () => {
 						const nextBody = editTa.value.trim();
 						if (!nextBody) {
 							new Notice(s.cardEmptyNotice);
@@ -7321,8 +7556,27 @@ class ExternalNoteWorkbenchView extends ItemView {
 						this.editingCardId = null;
 						this.render();
 					};
+					editTa.onkeydown = (e: KeyboardEvent) => {
+						if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+							e.preventDefault();
+							commitEdit();
+						} else if (e.key === 'Escape') {
+							e.preventDefault();
+							card.body = originalBody;
+							card.rawText = originalBody;
+							card.hash = originalHash;
+							this.editingCardId = null;
+							this.render();
+						}
+					};
+					const editActions = cardEl.createDiv({ cls: 'kt-wb-toolbar-group' });
+					const saveEditBtn = editActions.createEl('button', { text: s.cardSaveBtn, cls: 'kt-wb-mini-btn' });
+					saveEditBtn.onclick = commitEdit;
 					const cancelEditBtn = editActions.createEl('button', { text: s.cardCancelBtn, cls: 'kt-wb-mini-btn' });
 					cancelEditBtn.onclick = () => {
+						card.body = originalBody;
+						card.rawText = originalBody;
+						card.hash = originalHash;
 						this.editingCardId = null;
 						this.render();
 					};
@@ -7355,13 +7609,18 @@ class ExternalNoteWorkbenchView extends ItemView {
 					this.render();
 				};
 
-				const willCollapse = resolveCardShouldCollapse(card, this.strategy);
-				const modeBtn = btnGroup.createEl('button', {
-					text: willCollapse ? s.cardModeCollapse : s.cardModeInline,
-					cls: 'kt-wb-mini-btn'
+				const resolvedMode = resolveCardRenderMode(card, this.strategy);
+				const modeSelect = btnGroup.createEl('select', { cls: 'dropdown kt-wb-mini-select kt-wb-mode-select' });
+				[
+					{ val: 'inline', label: s.cardModeInline },
+					{ val: 'collapsible', label: s.cardModeCollapse },
+					{ val: 'expanded', label: s.cardModeExpand }
+				].forEach((m) => {
+					const opt = modeSelect.createEl('option', { value: m.val, text: m.label });
+					if (resolvedMode === m.val) opt.selected = true;
 				});
-				modeBtn.onclick = () => {
-					card.renderMode = willCollapse ? 'inline' : 'collapsible';
+				modeSelect.onchange = () => {
+					card.renderMode = modeSelect.value as ExternalNoteRenderMode;
 					this.render();
 				};
 
@@ -7446,7 +7705,7 @@ class ExternalNoteWorkbenchView extends ItemView {
 			};
 		}
 
-		const rightScroll = rightPane.createDiv({ cls: 'kt-wb-scroll' });
+		const rightScroll = rightPane.createDiv({ cls: 'kt-wb-scroll', attr: { 'data-scroll-key': 'right' } });
 		if (!this.targetFile || this.highlights.length === 0) {
 			const emptyDrop = rightScroll.createDiv({ cls: 'kt-wb-right-dropzone' });
 			emptyDrop.ondragover = (e) => {
@@ -7571,25 +7830,40 @@ class ExternalNoteWorkbenchView extends ItemView {
 
 				const attached = this.cards.filter((c) => c.matchedHighlightId === hl.id);
 				if (attached.length > 0) {
-					const noteIcon = this.plugin.settings.noteIcon.trim() || '✍️';
 					const attachedList = hlCard.createDiv({ cls: 'kt-wb-attached-list' });
 					for (const card of attached) {
-						const willCollapse = resolveCardShouldCollapse(card, this.strategy);
+						const resolvedMode = resolveCardRenderMode(card, this.strategy);
 						const structure = analyzeNoteStructure(card.body);
-						const itemEl = attachedList.createDiv({
-							cls: `kt-wb-attached-item${willCollapse ? '' : ' is-inline'}`
-						});
+						const itemCls =
+							resolvedMode === 'inline'
+								? 'kt-wb-attached-item is-inline'
+								: resolvedMode === 'expanded'
+								? 'kt-wb-attached-item is-expanded'
+								: 'kt-wb-attached-item';
+						const itemEl = attachedList.createDiv({ cls: itemCls });
 						const hdr = itemEl.createDiv({ cls: 'kt-wb-attached-header' });
 						hdr.createSpan({
-							text: willCollapse ? s.previewCollapsible : structure.hasHierarchy ? s.previewInlineIndent : s.previewInline
+							text:
+								resolvedMode === 'collapsible'
+									? s.previewCollapsible
+									: resolvedMode === 'expanded'
+									? s.previewExpanded
+									: structure.hasHierarchy
+									? s.previewInlineIndent
+									: s.previewInline
 						});
 						const btns = hdr.createDiv({ cls: 'kt-wb-toolbar-group' });
-						const toggleBtn = btns.createEl('button', {
-							text: willCollapse ? s.switchToInlineBtn : s.switchToCollapseBtn,
-							cls: 'kt-wb-mini-btn'
+						const rightModeSelect = btns.createEl('select', { cls: 'dropdown kt-wb-mini-select kt-wb-mode-select' });
+						[
+							{ val: 'inline', label: s.cardModeInline },
+							{ val: 'collapsible', label: s.cardModeCollapse },
+							{ val: 'expanded', label: s.cardModeExpand }
+						].forEach((m) => {
+							const opt = rightModeSelect.createEl('option', { value: m.val, text: m.label });
+							if (resolvedMode === m.val) opt.selected = true;
 						});
-						toggleBtn.onclick = () => {
-							card.renderMode = willCollapse ? 'inline' : 'collapsible';
+						rightModeSelect.onchange = () => {
+							card.renderMode = rightModeSelect.value as ExternalNoteRenderMode;
 							this.render();
 						};
 						const detachBtn = btns.createEl('button', { text: s.detachBtn, cls: 'kt-wb-mini-btn' });
@@ -7599,48 +7873,12 @@ class ExternalNoteWorkbenchView extends ItemView {
 							this.render();
 						};
 
-						if (willCollapse) {
-							const previewBox = itemEl.createDiv({ cls: 'kt-wb-callout-preview' });
-							const titleRow = previewBox.createDiv({ cls: 'kt-wb-callout-title-row' });
-							titleRow.createSpan({ text: noteIcon });
-							const defaultTitle = resolveDefaultCollapsibleTitle(structure, s.defaultNoteTitle);
-							const titleInput = titleRow.createEl('input', {
-								type: 'text',
-								cls: 'kt-wb-title-input',
-								value: card.customTitle || '',
-								attr: { placeholder: s.customTitlePlaceholder(defaultTitle) }
-							});
-							titleInput.oninput = () => {
-								card.customTitle = titleInput.value;
-							};
-							titleRow.createSpan({ text: '▾' });
-
-							const bodyBox = previewBox.createDiv({ cls: 'kt-wb-callout-body' });
-							const previewLines = !(card.customTitle || '').trim() && structure.hasHierarchy ? structure.childLines : structure.allLines;
-							if (structure.hasHierarchy && previewLines.length > 0) {
-								const ul = bodyBox.createEl('ul', { cls: 'kt-wb-preview-sublist' });
-								for (const line of previewLines) {
-									ul.createEl('li', { text: line.replace(/^[-*•·]\s+/, '') });
-								}
-							} else {
-								bodyBox.createDiv({ text: previewLines.join('\n'), cls: 'kt-wb-card-text' });
-							}
-						} else {
-							const inlineBox = itemEl.createDiv({ cls: 'kt-wb-preview-inline' });
-							if (structure.hasHierarchy) {
-								const leadDiv = inlineBox.createDiv();
-								leadDiv.createSpan({ text: `${noteIcon} ${structure.leadLine}`, cls: 'kt-wb-preview-hl-pill' });
-								const ul = inlineBox.createEl('ul', { cls: 'kt-wb-preview-sublist' });
-								for (const line of structure.childLines) {
-									ul.createEl('li', { text: line.replace(/^[-*•·]\s+/, '') });
-								}
-							} else {
-								inlineBox.createSpan({ text: `${noteIcon} ${card.body}`, cls: 'kt-wb-preview-hl-pill' });
-							}
-						}
+						const previewHost = itemEl.createDiv({ attr: { 'data-card-preview-id': card.id } });
+						this.renderAttachedCardPreviewContent(previewHost, card, resolvedMode);
 					}
 				}
 			}
 		}
+		this.restoreScrollPositions(savedScroll);
 	}
 }

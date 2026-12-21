@@ -2,6 +2,16 @@
 
 All notable changes to **BookNote Studio** (formerly *Kindle Transformation*) are documented in this file.
 
+## [2.0.5] - 2026-12-20
+
+### Added
+- **Expanded Callout Option (`[!note]`)**: Studio now supports three note rendering modes globally and per card: Inline, Collapsible (`[!note]-`), and Expanded (`[!note]`), alongside Smart Layout (`smart-auto`).
+- **Incremental External Note Deduplication & Targeted Feedback**: Pasting, dropping files, or running OCR now compares incoming notes against both existing saved notes and inbox cards (ignoring icon/format wrappers). Duplicate imports notify cleanly when all notes are already present, or add only incremental notes and report exact matched highlight indices (e.g. `#1、#5、#8`).
+
+### Improved
+- **Scroll Position Preservation**: Editing cards, toggling modes, assigning highlights, or expanding existing notes in Studio no longer jumps panes back to the top.
+- **Live Left-to-Right Edit Sync & Multiline Support**: Editing a note card on the left updates the right-side preview in real time, supports `Enter` / `Shift+Enter` line breaks (`Cmd/Ctrl+Enter` to save, `Esc` to cancel), and preserves intentional newlines and blank lines in rendered previews and written Markdown.
+
 ## [2.0.4] - 2026-12-20
 
 ### Added
